@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1500';
+  var PANEL_BUILD = '20261210-1520';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -3489,11 +3489,13 @@ document.getElementById('__wpSave').onclick = function() {
     }).join('') + '</select>';
     VIEW.innerHTML = '<div style="margin-bottom:10px"><div style="margin-bottom:8px;display:flex;align-items:center;gap:5px;flex-wrap:wrap">' + filters.map(function(f) {
       return '<button class="wp-btn ' + (f === REV_STATUS ? 'pri' : 'gh') + ' __wpFt" data-f="' + f + '" style="padding:7px 13px">' + f + '</button>';
-    }).join('') + '<span style="color:#cbd5e1;margin:0 3px">|</span>' + actSel + (group === 'deliv' ? '<button class="wp-btn gh" id="__wpAijBtn" style="padding:7px 13px" title="AI 판단과 실제 처리의 일자별 일치율">AI 대조</button>' : '') + '</div>' + drBar('__wpRF', '__wpRT', '__wpRGo', '__wpRCsv') + (PEND ? '<div style="margin-top:7px;padding:9px 12px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:7px;font-size:12.5px;color:#9A3412;line-height:1.65"><b>미전달 — 승인은 끝났는데 아직 ' + (group === 'pick' ? '수기피킹' : '코드전달') + ' 엑셀에 안 담긴 건입니다.</b><br>위 기간과 상관없이 전부 나옵니다. 엑셀을 받으면 전달완료로 표시되고 이 목록에서 사라집니다.</div>' : '') + (ALLW ? '<div style="margin-top:7px;padding:9px 12px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:7px;font-size:12.5px;color:#92400E;line-height:1.65"><b>대기 — 아직 처리 안 된 요청 전부입니다.</b><br>기간과 상관없이 나옵니다. 어제·지난주에 들어온 건도 처리할 때까지 계속 보입니다.</div>' : '') + (BOOK ? '<div style="margin-top:7px;padding:9px 12px;background:#F0F9FF;border:1px solid #7DD3FC;border-radius:7px;font-size:12.5px;color:#075985;line-height:1.65"><b>예약 — 검토는 끝났고 반영 희망일을 기다리는 배송주기변경입니다.</b><br>안 건드리면 <b>반영일 오전 10시</b>에 자동으로 위펀 오피스에 반영되고 완료로 넘어갑니다. (관리자 패널이 열려 있는 PC가 대신 돌립니다 · 10시에 아무도 안 열려 있으면 그다음 여는 순간 돌아갑니다)</div>' : '') + '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + (ALLW ? '<button id="__wpBulkAp" class="wp-btn ok" style="padding:7px 13px">✓ 일괄승인</button><button id="__wpBulkRj" class="wp-btn dg" style="padding:7px 13px">일괄반려</button><span style="color:#cbd5e1">|</span>' : '') + '<button id="__wpRCode" class="wp-btn ' + (PEND ? 'pri' : 'gh') + '" style="padding:7px 13px">⬇ 코드전달 엑셀</button><button id="__wpRPick" class="wp-btn gh" style="padding:7px 13px">⬇ 수기피킹 엑셀</button><span style="color:#94a3b8;font-size:11px">코드전달=신규·주소·거래처명·담당자·코스·피킹방법변경 / 수기피킹=피킹 품목 양식</span></div></div><div id="__wpD1Alert"></div><div id="__wpRevList" class="wp-scroll">불러오는 중…</div>';
+    }).join('') + '<span style="color:#cbd5e1;margin:0 3px">|</span>' + actSel + (group === 'deliv' ? '<button class="wp-btn gh" id="__wpAijBtn" style="padding:7px 13px" title="AI 판단과 실제 처리의 일자별 일치율">AI 대조</button><button class="wp-btn gh" id="__wpAijLogBtn" style="padding:7px 13px" title="판단 기준을 고쳐 나간 이력과 보완 후보">AI 학습일지</button>' : '') + '</div>' + drBar('__wpRF', '__wpRT', '__wpRGo', '__wpRCsv') + (PEND ? '<div style="margin-top:7px;padding:9px 12px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:7px;font-size:12.5px;color:#9A3412;line-height:1.65"><b>미전달 — 승인은 끝났는데 아직 ' + (group === 'pick' ? '수기피킹' : '코드전달') + ' 엑셀에 안 담긴 건입니다.</b><br>위 기간과 상관없이 전부 나옵니다. 엑셀을 받으면 전달완료로 표시되고 이 목록에서 사라집니다.</div>' : '') + (ALLW ? '<div style="margin-top:7px;padding:9px 12px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:7px;font-size:12.5px;color:#92400E;line-height:1.65"><b>대기 — 아직 처리 안 된 요청 전부입니다.</b><br>기간과 상관없이 나옵니다. 어제·지난주에 들어온 건도 처리할 때까지 계속 보입니다.</div>' : '') + (BOOK ? '<div style="margin-top:7px;padding:9px 12px;background:#F0F9FF;border:1px solid #7DD3FC;border-radius:7px;font-size:12.5px;color:#075985;line-height:1.65"><b>예약 — 검토는 끝났고 반영 희망일을 기다리는 배송주기변경입니다.</b><br>안 건드리면 <b>반영일 오전 10시</b>에 자동으로 위펀 오피스에 반영되고 완료로 넘어갑니다. (관리자 패널이 열려 있는 PC가 대신 돌립니다 · 10시에 아무도 안 열려 있으면 그다음 여는 순간 돌아갑니다)</div>' : '') + '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + (ALLW ? '<button id="__wpBulkAp" class="wp-btn ok" style="padding:7px 13px">✓ 일괄승인</button><button id="__wpBulkRj" class="wp-btn dg" style="padding:7px 13px">일괄반려</button><span style="color:#cbd5e1">|</span>' : '') + '<button id="__wpRCode" class="wp-btn ' + (PEND ? 'pri' : 'gh') + '" style="padding:7px 13px">⬇ 코드전달 엑셀</button><button id="__wpRPick" class="wp-btn gh" style="padding:7px 13px">⬇ 수기피킹 엑셀</button><span style="color:#94a3b8;font-size:11px">코드전달=신규·주소·거래처명·담당자·코스·피킹방법변경 / 수기피킹=피킹 품목 양식</span></div></div><div id="__wpD1Alert"></div><div id="__wpRevList" class="wp-scroll">불러오는 중…</div>';
     document.getElementById('__wpRF').value = REV_DR.from;
     document.getElementById('__wpRT').value = REV_DR.to;
     var _ajb = document.getElementById('__wpAijBtn');
     if (_ajb) { _ajb.onclick = viewAij; }
+    var _ajl = document.getElementById('__wpAijLogBtn');
+    if (_ajl) { _ajl.onclick = viewAijLog; }
     if (NODATE) {  /* 대기·미전달은 기간 개념이 없다 — 날짜칸 잠금 */
       document.getElementById('__wpRF').disabled = true;
       document.getElementById('__wpRT').disabled = true;
@@ -4614,6 +4616,7 @@ document.getElementById('__wpSave').onclick = function() {
     VIEW.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' +
       '<button class="wp-btn gh" id="__wpAjBack" style="padding:7px 13px">← 배송요청검토</button>' +
       '<b style="font-size:15.5px;margin:0 8px;color:#0F172A">AI 대조</b>' +
+      '<button class="wp-btn gh" id="__wpAjLog" style="padding:7px 13px">AI 학습일지</button>' +
       '<input type="date" id="__wpAjF" class="wp-inp"><span style="color:#94a3b8">~</span><input type="date" id="__wpAjT" class="wp-inp">' +
       '<select id="__wpAjA" class="wp-inp" style="min-height:37px;padding:7px 9px;max-width:190px"><option value="전체">전체 작업</option>' + AIJ_ORDER.map(function(a) { return '<option value="' + esc(a) + '"' + (a === AIJ_ACT ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
       '<button class="wp-btn pri" id="__wpAjGo" style="padding:7px 13px">조회</button>' +
@@ -4636,9 +4639,96 @@ document.getElementById('__wpSave').onclick = function() {
       });
     }
     document.getElementById('__wpAjBack').onclick = function() { viewReview(); };
+    document.getElementById('__wpAjLog').onclick = viewAijLog;
     document.getElementById('__wpAjGo').onclick = load;
     document.getElementById('__wpAjX').onclick = aijExcel;
     document.getElementById('__wpAjA').onchange = function() { AIJ_ACT = this.value; aijPaint(); };
+    load();
+  }
+
+  /* ── 「AI 학습일지」 ──
+     기준을 고칠 때마다 AIJ_JOURNAL 에 한 줄을 추가하고 AIJ_RULE_VER 를 올린다(기록에 기준 번호가 같이 남는다).
+     보완 후보는 대조 기록에서 자동으로 뽑는다. 기준을 자동으로 바꾸지는 않는다 — 후보를 보고 확정한 것만 기준에 반영한다. */
+  var AIJ_JOURNAL = [
+    { ver: '1', day: '2026-12-10', act: '5종 전체', what: '최초 기준입니다. 배송일정은 날짜 없음 · 발주 마감(2영업일 전 14시) · 휴무일 · 중복 · 기존 배송일 없음을 반려로, 삭제 4일 이상을 사람 확인으로 봅니다. 배송주기변경은 요일 수가 다르면 반려, 기존과 같으면 사람 확인입니다. 배송메모는 새 시각이 들어가면 사람 확인입니다. 조식 건은 모두 사람 확인입니다.', basis: '10/15 이후 처리 이력 796건', before: '-', after: '배송일정 317건 중 296건 일치(93.4%) · 배송주기변경 206건 중 204건 일치(99.0%) · 배송메모 165건 중 160건 일치(97.0%)' },
+    { ver: '2', day: '2026-12-10', act: '배송메모', what: '새로 들어간 문장만 판단합니다. 시간 제한 안내(몇 시 이전 금지 · 몇 시 이후 불가 · 점심시간 미진행 · 근무시간 안내)는 승인입니다. 시간 지정 배송 요청으로 보이는 문장, 구분이 안 되는 시간 표현, 1회성 요청의 시간 지정은 사람 확인입니다.', basis: '물류팀 기준(근무시간 안의 시간 제한 안내는 가능, 시간 지정 배송은 불가) · 10/15 이후 배송메모 239건', before: 'AI 승인 165건 중 160건 일치(97.0%) · 승인으로 판단된 실제 반려 5건', after: 'AI 승인 150건 중 147건 일치(98.0%) · 승인으로 판단된 실제 반려 3건' }
+  ];
+  var AIJ_CAND_MIN = 5;   /* 보완 후보로 올리는 최소 건수 */
+  var AIJ_LOG_DR = { from: '', to: '' }, AIJ_LOG_ROWS = [];
+  function aijLogTables(rows) {
+    var T = {};
+    T.jr = { title: '기준 변경 이력', head: ['기준 번호', '반영일', '작업', '바꾼 내용', '근거', '바꾸기 전', '바꾼 뒤'], rows: AIJ_JOURNAL.slice().reverse().map(function(j) { return [j.ver, j.day, j.act, j.what, j.basis, j.before, j.after]; }) };
+    var v = aijAgg(rows, function(r) { return String(aijX(r).rule || '-'); });
+    v.rows.sort(function(a, b) { return String(b.k).localeCompare(String(a.k), undefined, { numeric: true }); });
+    T.ver = { title: '기준 번호별 일치율', head: ['기준 번호', '대상 건수', 'AI 승인·반려 판단 건수', '일치 건수', '일치율', '사람 확인 건수', '수정승인 건수'], rows: v.rows.map(function(o) { return [o.k, o.n, o.judged, o.hit, aijPct(o.hit, o.judged), o.human, o.fixed]; }) };
+    var m = {}, ord = [];
+    rows.forEach(function(r) {
+      var k = r.action + '|' + r.ai + '|' + aijWhyKey(r.why);
+      if (!m[k]) { m[k] = { a: r.action, ai: r.ai, why: aijWhyKey(r.why), n: 0, ap: 0, rj: 0 }; ord.push(k); }
+      m[k].n++;
+      if (r.act === '승인') m[k].ap++; else m[k].rj++;
+    });
+    function kind(o) {
+      if (o.ai === '확인') {
+        if (o.n < AIJ_CAND_MIN) return '기록 쌓는 중';
+        if (!o.rj) return '승인 전환 후보';
+        if (!o.ap) return '반려 전환 후보';
+        return '사람 확인 유지';
+      }
+      return (o.ai === '승인' ? o.rj : o.ap) ? '기준 보완 대상' : '유지';
+    }
+    var rank = { '승인 전환 후보': 0, '반려 전환 후보': 1, '기준 보완 대상': 2, '사람 확인 유지': 3, '기록 쌓는 중': 4, '유지': 5 };
+    var cs = ord.map(function(k) { var o = m[k]; o.kind = kind(o); return o; });
+    cs.sort(function(x, y) { return (rank[x.kind] - rank[y.kind]) || (y.n - x.n); });
+    T.cand = { title: '보완 후보', head: ['구분', '작업', 'AI 판단', '판단 이유', '건수', '실제 승인', '실제 반려'], rows: cs.map(function(o) { return [o.kind, o.a, aijAiLabel(o.ai), o.why, o.n, o.ap, o.rj]; }) };
+    return T;
+  }
+  function aijLogPaint() {
+    var body = document.getElementById('__wpAlBody');
+    if (!body) return;
+    var T = aijLogTables(AIJ_LOG_ROWS);
+    function sec(title, desc, html) { return '<div style="margin-top:18px"><div style="font-weight:800;font-size:14.5px;color:#0F172A">' + esc(title) + '</div><div style="font-size:12.5px;color:#64748b;margin:3px 0 7px;line-height:1.5;word-break:keep-all">' + esc(desc) + '</div>' + html + '</div>'; }
+    body.innerHTML =
+      sec('보완 후보', '조회 기간의 대조 기록에서 자동으로 뽑습니다. 「사람 확인」인데 ' + AIJ_CAND_MIN + '건 이상 모두 승인된 사유는 승인 전환 후보, AI 판단과 실제 처리가 다른 건이 있는 사유는 기준 보완 대상입니다. 기준은 자동으로 바뀌지 않고, 확정한 것만 반영합니다.', aijTableHtml(T.cand, [3], '이 기간에 기록된 처리 건이 없습니다.')) +
+      sec('기준 변경 이력', '판단 기준을 바꿀 때마다 한 줄씩 남깁니다. 바꾸기 전 · 바꾼 뒤 숫자는 처리 이력에 기준을 적용한 결과입니다.', aijTableHtml(T.jr, [3, 4, 5, 6])) +
+      sec('기준 번호별 일치율', '조회 기간의 대조 기록을 기준 번호로 나눈 결과입니다. 기준을 바꾼 뒤 일치율이 어떻게 달라졌는지 봅니다.', aijTableHtml(T.ver, null, '이 기간에 기록된 처리 건이 없습니다.'));
+  }
+  function aijLogExcel() {
+    ensureXLSX().then(function() {
+      var T = aijLogTables(AIJ_LOG_ROWS), wb = XLSX.utils.book_new();
+      ['cand', 'jr', 'ver'].forEach(function(k) {
+        var ws = XLSX.utils.aoa_to_sheet([T[k].head].concat(T[k].rows));
+        ws['!cols'] = T[k].head.map(function(h) { return { wch: /내용|근거|바꾸기 전|바꾼 뒤|이유/.test(h) ? 48 : 16 }; });
+        XLSX.utils.book_append_sheet(wb, ws, T[k].title);
+      });
+      XLSX.writeFile(wb, 'AI학습일지_' + AIJ_LOG_DR.from + '_' + AIJ_LOG_DR.to + '.xlsx');
+    }).catch(function(e) { alert('엑셀 만들기 실패: ' + ((e && e.message) || e)); });
+  }
+  function viewAijLog() {
+    if (!AIJ_LOG_DR.from) { AIJ_LOG_DR.from = AIJ_JOURNAL[0].day; AIJ_LOG_DR.to = todayStr(); }
+    VIEW.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' +
+      '<button class="wp-btn gh" id="__wpAlBack" style="padding:7px 13px">← 배송요청검토</button>' +
+      '<button class="wp-btn gh" id="__wpAlCmp" style="padding:7px 13px">AI 대조</button>' +
+      '<b style="font-size:15.5px;margin:0 8px;color:#0F172A">AI 학습일지</b>' +
+      '<input type="date" id="__wpAlF" class="wp-inp"><span style="color:#94a3b8">~</span><input type="date" id="__wpAlT" class="wp-inp">' +
+      '<button class="wp-btn pri" id="__wpAlGo" style="padding:7px 13px">조회</button>' +
+      '<button class="wp-btn gh" id="__wpAlX" style="padding:7px 13px">엑셀</button></div>' +
+      '<div style="font-size:12.5px;color:#64748b;line-height:1.6;word-break:keep-all">대조 기록을 근거로 판단 기준을 고쳐 나간 이력입니다. 지금 적용 중인 기준 번호는 ' + esc(AIJ_RULE_VER) + '번입니다.</div>' +
+      '<div id="__wpAlBody"><div style="color:#94a3b8;padding:14px">불러오는 중…</div></div>';
+    document.getElementById('__wpAlF').value = AIJ_LOG_DR.from;
+    document.getElementById('__wpAlT').value = AIJ_LOG_DR.to;
+    function load() {
+      AIJ_LOG_DR.from = document.getElementById('__wpAlF').value;
+      AIJ_LOG_DR.to = document.getElementById('__wpAlT').value;
+      api({ e: 'aij_list', from: AIJ_LOG_DR.from, to: AIJ_LOG_DR.to }).then(function(j) {
+        AIJ_LOG_ROWS = (j && j.logs) || [];
+        aijLogPaint();
+      }).catch(function() { AIJ_LOG_ROWS = []; aijLogPaint(); });   /* 대조 기록을 못 불러와도 기준 변경 이력은 보여 준다 */
+    }
+    document.getElementById('__wpAlBack').onclick = function() { viewReview(); };
+    document.getElementById('__wpAlCmp').onclick = viewAij;
+    document.getElementById('__wpAlGo').onclick = load;
+    document.getElementById('__wpAlX').onclick = aijLogExcel;
     load();
   }
 
