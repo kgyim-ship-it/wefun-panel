@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1432';
+  var PANEL_BUILD = '20261210-1500';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4245,7 +4245,7 @@ document.getElementById('__wpSave').onclick = function() {
      - 판단은 접수 시각 기준이다(승인 시각 아님).
      - 대조 기록은 서버 aij_logs 표에 요청 1건당 1줄. 처음 처리한 때(승인·수정승인·반려·예약 승인) 화면에 보이던 판단을 그대로 남긴다.
      - 기준을 고치면 AIJ_RULE_VER 를 올린다. 기록에 같이 남아 기준별 일치율을 나눠 볼 수 있다. */
-  var AIJ_RULE_VER = '1';
+  var AIJ_RULE_VER = '2';   /* 2 = 배송메모 기준 D (시간 제한 안내는 승인, 그 밖의 새 시간 표현은 사람 확인) */
   var AIJ_ACTS = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1, '배송주기변경': 1, '배송메모': 1 };
   var AIJ_SCHED = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1 };
   var AIJ_ORDER = ['배송일정생성', '배송일정변경', '배송일정삭제', '배송주기변경', '배송메모'];
@@ -4271,7 +4271,7 @@ document.getElementById('__wpSave').onclick = function() {
   }
   /* ── 배송메모: 시각 표현 판단 3가지 ──
      A 첫 줄만 / B 새 메모 전체 / C 기존 메모에 없던 시각이 새로 들어간 경우만.
-     화면에는 C 를 보여 주고, 기록에는 셋 다 남겨 기준별 일치율을 비교한다. */
+     화면에는 아래 기준 D 를 보여 주고, 기록에는 A·B·C·D 를 모두 남겨 기준별 일치율을 비교한다. */
   var AIJ_TIME = /(\d{1,2}\s*시|\d{1,2}:\d{2})/;
   function aijNewMemo(detail) {
     var d = String(detail || '');
@@ -4299,6 +4299,45 @@ document.getElementById('__wpSave').onclick = function() {
       added: added.slice(0, 5).join(', ')
     };
   }
+  /* ── 배송메모 기준 D (화면 표시 기준, 26.12.10) ──
+     새로 들어간 문장만 본다(기존 메모에 있던 문장은 판단에서 뺀다).
+     - 시간 제한 안내(몇 시 이전 금지 · 몇 시 이후 불가 · 점심시간 미진행 · 근무시간 안내) → 승인
+     - 시간 지정 배송 요청으로 보이는 문장(몇 시에 · 오전에 · 오전/오후 배송 희망 · 몇 시까지 배송) → 사람 확인
+       (정책은 「시간 지정 배송 불가」지만, 10/15 이후 이력에서 이 유형 41건 중 실제 반려는 6건뿐이라 문구만으로 반려를 단정하지 않는다.
+        기록에는 유형(x.memoD = P)을 남겨, 쌓인 실제 처리 결과로 반려 기준을 다듬는다)
+     - 둘 중 어느 쪽인지 가를 수 없는 시간 표현 → 사람 확인
+     - 1회성 요청에 시간 지정이 있으면 배차 담당자와 소통이 필요한 건이라 사람 확인 */
+  var AIJ_T_ANY = /(\d{1,2}\s*시|\d{1,2}\s*:\s*\d{2}|오전|오후|아침|새벽|저녁|야간|점심)/;
+  var AIJ_T_LIMIT = /(금지|불가|미진행|안\s?됨|안\s?돼|안\s?됩|제외|피해|자제|삼가|말아|마세요|마십시오|하지\s?마|휴게|점심\s?시간|휴무|부재|근무\s?시간|업무\s?시간|운영\s?시간|영업\s?시간|출입\s?시간|가능\s?시간|(이전|이후|부터|까지|사이|중|에만|만)\s?(출입|방문|배송|수령|진입|주차|하차)?\s?가능|출근|퇴근|오픈|개방|폐쇄|잠금|잠김)/;
+  var AIJ_T_PICK = /((배송|납품|도착|방문|수령|배달|입고)\s?(을|를)?\s?(희망|요청|요망|부탁|바랍|바람|원함|원합|해\s?주|해주)|희망|갖다|가져다|맞춰|시간\s?지정|지정\s?배송|지정\s?시간|(오전|오후|아침|새벽|저녁)\s?(중|내)?\s?(에|으로)?\s?(배송|납품|도착|방문|배달)|(오전|오후)\s?(중|에)(?!만)|시\s?(경|쯤|정각)?\s?(에|으로)\s?(배송|납품|도착|방문|배달|와|오)|시\s?(까지|전까지|이전까지)\s?(배송|납품|도착|배달|와|오|꼭|반드시|필))/;
+  function aijSegs(s) {
+    return String(s || '').split(/\n|\s\/\s|[.。!]\s|\s·\s/).map(function(x) { return x.trim(); }).filter(Boolean);
+  }
+  function aijSegKey(x) { return String(x).replace(/\s+/g, ''); }
+  function aijSegClass(seg) {   /* '' 시간 없음 | 'L' 시간 제한 안내 | 'P' 시간 지정 요청 | 'X' 가를 수 없음 */
+    if (!AIJ_T_ANY.test(seg)) return '';
+    var lim = AIJ_T_LIMIT.test(seg), pick = AIJ_T_PICK.test(seg);
+    if (pick && !lim) return /(이후|부터)/.test(seg) && !/(오전|오후|까지|시\s?에)/.test(seg) ? 'X' : 'P';
+    if (lim && !pick) return 'L';
+    return 'X';
+  }
+  function aijOnceText(detail) {
+    var s0 = String(detail || '').split(' · 변경메모: ')[0];
+    return (s0.split(' · 1회성요청: ')[1] || '').trim();
+  }
+  function aijMemoD(detail) {
+    var d = String(detail || '');
+    var old = {};
+    aijSegs(aijOldMemo(d)).forEach(function(x) { old[aijSegKey(x)] = 1; });
+    var added = aijSegs(aijNewMemo(d)).filter(function(x) { return !old[aijSegKey(x)]; });
+    var cls = added.map(aijSegClass);
+    var once = aijSegs(aijOnceText(d)).map(aijSegClass);
+    if (cls.indexOf('P') > -1) return { v: '확인', why: '시간 지정 배송 요청으로 보임', k: 'P' };
+    if (once.indexOf('P') > -1 || once.indexOf('X') > -1) return { v: '확인', why: '1회성 요청에 시간 지정 · 배차 담당자 확인', k: 'O' };
+    if (cls.indexOf('X') > -1) return { v: '확인', why: '새 시간 표현 · 제한 안내인지 지정 요청인지 확인', k: 'X' };
+    if (cls.indexOf('L') > -1) return { v: '승인', why: '시간 제한 안내 (배송 시간 지정 아님)', k: 'L' };
+    return { v: '승인', why: '새 시간 표현 없음', k: 'N' };
+  }
   /* ctx.prior = 앞 요청 목록(없으면 중복 검사 생략), ctx.sched = 위펀오피스 일정 날짜 맵 {ymd:1}(없으면 「기존 배송일 없음」 검사 생략)
      돌려주는 값: { v: '승인' | '반려' | '확인', why: 이유 한 줄, ns: 오피스 일정 조회가 더 필요한지 } */
   function aijJudge(it, ctx) {
@@ -4308,8 +4347,8 @@ document.getElementById('__wpSave').onclick = function() {
     if (/조식/.test(String(it.branchName || ''))) return R('확인', '조식 건 · 조식팀 전달 대상');
 
     if (it.action === '배송메모') {
-      var mv = aijMemoVar(it.detail);
-      return mv.C === '확인' ? R('확인', '메모에 새 시각 추가 (' + mv.added + ')') : R('승인', '메모에 새 시각 없음');
+      var md = aijMemoD(it.detail);
+      return R(md.v, md.why);
     }
 
     if (it.action === '배송주기변경') {
@@ -4363,7 +4402,7 @@ document.getElementById('__wpSave').onclick = function() {
     var j = aijJudge(it, ctx);
     if (!j) return null;
     j.x = { rule: AIJ_RULE_VER };
-    if (it.action === '배송메모') { var mv = aijMemoVar(it.detail), jo = /조식/.test(String(it.branchName || '')); j.x.memo = { A: jo ? '확인' : mv.A, B: jo ? '확인' : mv.B, C: jo ? '확인' : mv.C }; }
+    if (it.action === '배송메모') { var mv = aijMemoVar(it.detail), jo = /조식/.test(String(it.branchName || '')); var md = aijMemoD(it.detail); j.x.memo = { A: jo ? '확인' : mv.A, B: jo ? '확인' : mv.B, C: jo ? '확인' : mv.C, D: jo ? '확인' : md.v }; j.x.memoD = md.k; }
     return j;
   }
 
@@ -4495,7 +4534,7 @@ document.getElementById('__wpSave').onclick = function() {
     out.forEach(function(o) { t.n += o.n; t.judged += o.judged; t.hit += o.hit; t.human += o.human; t.fixed += o.fixed; });
     return { rows: out, total: t };
   }
-  function aijWhyKey(w) { return String(w || '').replace(/\s*\(오피스 일정 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/메모에 새 시각 추가.*$/, '메모에 새 시각 추가').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').trim(); }
+  function aijWhyKey(w) { return String(w || '').replace(/\s*\(오피스 일정 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').trim(); }
   function aijTables(rows) {
     var T = {};
     var H1 = ['대상 건수', 'AI 승인·반려 판단 건수', '일치 건수', '일치율', '사람 확인 건수', '수정승인 건수'];
@@ -4517,11 +4556,11 @@ document.getElementById('__wpSave').onclick = function() {
     T.why = { title: '판단 이유별', head: ['작업', 'AI 판단', '판단 이유', '건수', '실제 승인', '실제 반려', '일치율'], rows: wo.map(function(k) { var o = wm[k]; return [o.a, aijAiLabel(o.ai), o.why, o.n, o.ap, o.rj, o.ai === '확인' ? '-' : aijPct(o.ai === '승인' ? o.ap : o.rj, o.n)]; }) };
     /* 배송메모 기준별 비교 */
     var mr = rows.filter(function(r) { return r.action === '배송메모' && aijX(r).memo; });
-    var names = { A: 'A. 첫 줄만', B: 'B. 메모 전체', C: 'C. 새로 들어간 시각만 (화면 표시 기준)' };
-    T.memo = { title: '배송메모 기준별', head: ['기준', '대상 건수', 'AI 승인 판단', '그중 실제 승인', '일치율', '사람 확인', '사람 확인 중 실제 반려'], rows: !mr.length ? [] : ['A', 'B', 'C'].map(function(v) {
-      var ok = 0, okAp = 0, hu = 0, huRj = 0;
-      mr.forEach(function(r) { var m = aijX(r).memo[v]; if (m === '승인') { ok++; if (r.act === '승인') okAp++; } else { hu++; if (r.act !== '승인') huRj++; } });
-      return [names[v], mr.length, ok, okAp, aijPct(okAp, ok), hu, huRj];
+    var names = { A: 'A. 첫 줄만', B: 'B. 메모 전체', C: 'C. 새로 들어간 시각만', D: 'D. 시간 제한 안내는 승인 · 그 밖의 새 시간 표현은 사람 확인 (화면 표시 기준)' };
+    T.memo = { title: '배송메모 기준별', head: ['기준', '대상 건수', 'AI 승인 판단', '그중 실제 승인', 'AI 반려 판단', '그중 실제 반려', '일치율', '사람 확인'], rows: !mr.length ? [] : ['A', 'B', 'C', 'D'].map(function(v) {
+      var n = 0, ok = 0, okAp = 0, no = 0, noRj = 0, hu = 0;
+      mr.forEach(function(r) { var m = aijX(r).memo[v]; if (!m) return; n++; if (m === '승인') { ok++; if (r.act === '승인') okAp++; } else if (m === '반려') { no++; if (r.act !== '승인') noRj++; } else { hu++; } });
+      return [names[v], n, ok, okAp, no, noRj, aijPct(okAp + noRj, ok + no), hu];
     }) };
     function memoOf(r) { var x = aijX(r), m = []; if (x.lockedAtDecide) m.push('처리 시점에 발주 마감 지남'); if (x.booking) m.push('예약 승인'); if (x.noSched) m.push('오피스 일정 미확인'); return m.join(' · '); }
     var bad = rows.filter(function(r) { return r.ai !== '확인' && !aijIsHit(r); });
@@ -4553,7 +4592,7 @@ document.getElementById('__wpSave').onclick = function() {
       sec('일자별 일치율', '일치율 = 일치 건수 ÷ AI가 승인 또는 반려로 판단한 건수입니다. 「사람 확인」 건은 일치율에서 빼고 건수만 보여 줍니다. 수정승인은 승인으로 셉니다.', aijTableHtml(T.day, null, '이 기간에 기록된 처리 건이 없습니다.')) +
       sec('작업별 일치율', '', aijTableHtml(T.act)) +
       sec('판단 이유별 실제 처리', '판단 이유마다 실제로 승인됐는지 반려됐는지 보여 줍니다. 판단 기준을 고칠 때 봅니다.', aijTableHtml(T.why, [2])) +
-      sec('배송메모 기준별 비교', '같은 메모 건에 세 가지 기준을 모두 적용한 결과입니다. 처리 칸에는 C 기준을 표시합니다.', aijTableHtml(T.memo, null, '배송메모 처리 건이 없습니다.')) +
+      sec('배송메모 기준별 비교', '같은 메모 건에 네 가지 기준을 모두 적용한 결과입니다. AI 판단 칸에는 D 기준을 표시합니다.', aijTableHtml(T.memo, null, '배송메모 처리 건이 없습니다.')) +
       sec('불일치 건', 'AI 판단과 실제 처리가 다른 건입니다.', aijTableHtml(T.bad, [4, 6, 8, 10], '불일치 건이 없습니다.')) +
       sec('수정승인 건', '담당자가 내용을 고쳐서 승인한 건입니다. 무엇을 고쳤는지 봅니다.', aijTableHtml(T.fix, [4, 6, 7, 8], '수정승인 건이 없습니다.'));
   }
