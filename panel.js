@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1830';
+  var PANEL_BUILD = '20261210-1835';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4476,11 +4476,12 @@ document.getElementById('__wpSave').onclick = function() {
     while ((m = re.exec(String(svc || '')))) out.push({ t: m[1], s: m[2] });
     return out;
   }
+  var AIJ_SVC_NOT = /^\s*[\[(（]\s*(커피|선물)\s*[\])）]/;      /* 거래처명 머리말 — 물류가 관리하지 않는 서비스의 거래처 */
   var AIJ_SVC_OURS = /^(스낵24|조식24)$/;                       /* 물류가 배송을 관리하는 서비스 */
   var AIJ_SVC_LIVE = /^(활동|계약대기|온라인신청|중단_재개예정)$/;   /* 이 밖(해지 · 중단)은 미사용 거래처로 본다 */
 
   /* ── 시너지 변경 5종 ──
-     ① 스낵 · 조식 서비스가 없거나(선물 · 커피 등만 있음) 미사용 거래처 → 반려
+     ① 거래처명 머리말이 (커피) · (선물)이거나, 스낵 · 조식 서비스가 없거나(선물 · 커피 등만 있음), 미사용 거래처 → 반려
      ② 담당자변경: 방문 고객사 → 반려(위펀오피스에서 직접 수정) / 택배 → 진행
      ③ 위펀오피스의 지금 값이 요청값과 같음 → 사람 확인(이미 반영된 것으로 보임). 코스 · 주소 · 거래처명만 비교할 수 있다
      ④ 나머지 → 승인
@@ -4489,6 +4490,9 @@ document.getElementById('__wpSave').onclick = function() {
   function aijJudgeSyn(it, ctx) {
     function R(v, why, ns) { return { v: v, why: why, ns: !!ns, x: {} }; }
     var row = ctx.row, d = it.detail;
+    /* 거래처명 머리말이 (커피) · (선물) 이면 그 서비스의 거래처다 — 회사에 스낵 서비스가 따로 있어도 이 거래처는 물류 관리 대상이 아니다 */
+    var pre = AIJ_SVC_NOT.exec(String(it.branchName || '')) || (row ? AIJ_SVC_NOT.exec(String(row.name || '')) : null);
+    if (pre) return R('반려', '물류 관리 대상 아님 (' + pre[1] + ' 거래처)');
     if (row === undefined) return R('확인', '위펀오피스 조회 중', true);
     if (row) {
       var sv = aijSvcList(row.svc), ours = sv.filter(function(s) { return AIJ_SVC_OURS.test(s.t); });
@@ -4551,7 +4555,8 @@ document.getElementById('__wpSave').onclick = function() {
         var q = priorNew[i];
         if (!q || q.id === it.id || q.action !== AIJ_NEW) continue;
         if (q.status !== '대기' && q.status !== '완료') continue;
-        if (String(q.ts || '') >= String(it.ts || '')) continue;
+        var qt = String(q.ts || ''), mt = String(it.ts || '');
+        if (qt > mt || (qt === mt && String(q.id) >= String(it.id))) continue;   /* 같은 분에 들어온 건은 요청 id 순서로 앞뒤를 가린다 */
         if (aijNewAddrKey(q) === ak) { f.push('같은 주소의 기존 요청 있음'); break; }
       }
     }
@@ -5084,6 +5089,7 @@ document.getElementById('__wpSave').onclick = function() {
       ['4', '시간 제한 안내 (예: 10시 이전 방문 금지, 18시 이후 출입 불가, 점심시간 배송 미진행, 9시 이후 방문 요청)', '승인', '시간 제한 안내 (배송 시간 지정 아님)'],
       ['5', '새 시간 표현이 없음', '승인', '새 시간 표현 없음'] ] },
     { t: '시너지 변경 5종 (코스 · 주소 · 거래처명 · 담당자 · 피킹방법)', d: '위펀오피스 거래처 목록에서 서비스 정보, 배송방법, 지금 값을 조회해서 판단합니다. 「기존 코스 = 변경 코스」나 「같은 요청 다시 접수」만으로는 반려하지 않습니다.', rows: [
+      ['1', '거래처명 머리말이 (커피) · (선물)', '반려', '물류 관리 대상 아님 (커피 거래처)'],
       ['1', '스낵 · 조식 서비스가 없는 거래처 (선물 · 커피 등만 있음)', '반려', '물류 관리 대상 아님 (서비스: 커피24)'],
       ['1', '스낵 · 조식 서비스가 해지 또는 중단 상태', '반려', '미사용 거래처 (스낵24 해지)'],
       ['2', '담당자변경인데 방문 고객사', '반려', '방문 고객사 · 위펀오피스에서 직접 수정'],
