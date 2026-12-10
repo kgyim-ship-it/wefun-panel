@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1139';
+  var PANEL_BUILD = '20261210-1420';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -693,8 +693,8 @@
     var qs = Object.keys(params).map(function(k) {
       return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
     }).join('&');
-    var READS = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1 };            /* 순수 읽기 */
-    var RETRY_OK = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, sent: 1 };  /* sent=멱등이라 재시도 안전 */
+    var READS = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, aij_list: 1, aij_add: 1 };   /* 순수 읽기 (aij_add 는 요청 목록을 안 바꾸므로 캐시 무효화 제외) */
+    var RETRY_OK = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, sent: 1, aij_list: 1, aij_add: 1 };  /* sent·aij_add=멱등이라 재시도 안전 */
     return fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: qs }).then(function(r) {
       return r.text();
     }).then(function(t) {
@@ -856,7 +856,11 @@
       threadTs: threadTs || ''
     };
     if (extra) { Object.keys(extra).forEach(function(k) { prm[k] = extra[k]; }); }
-    return api(prm).then(function(j) { return reassertEdited(id).then(function() { return j; }); });
+    return api(prm).then(function(j) {
+      /* AI 대조 기록 — 승인·반려가 실제로 반영된 때만. 예약 승인으로 이미 기록된 건은 서버가 한 번만 받는다 */
+      if (!(j && j.already) && (status === '완료' || status === '반려')) { aijRecord(id, status === '완료' ? '승인' : '반려', { note: note || '' }); }
+      return reassertEdited(id).then(function() { return j; });
+    });
   }
 
   function decideStage(id, stage, note, threadTs) {
@@ -3485,9 +3489,11 @@ document.getElementById('__wpSave').onclick = function() {
     }).join('') + '</select>';
     VIEW.innerHTML = '<div style="margin-bottom:10px"><div style="margin-bottom:8px;display:flex;align-items:center;gap:5px;flex-wrap:wrap">' + filters.map(function(f) {
       return '<button class="wp-btn ' + (f === REV_STATUS ? 'pri' : 'gh') + ' __wpFt" data-f="' + f + '" style="padding:7px 13px">' + f + '</button>';
-    }).join('') + '<span style="color:#cbd5e1;margin:0 3px">|</span>' + actSel + '</div>' + drBar('__wpRF', '__wpRT', '__wpRGo', '__wpRCsv') + (PEND ? '<div style="margin-top:7px;padding:9px 12px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:7px;font-size:12.5px;color:#9A3412;line-height:1.65"><b>미전달 — 승인은 끝났는데 아직 ' + (group === 'pick' ? '수기피킹' : '코드전달') + ' 엑셀에 안 담긴 건입니다.</b><br>위 기간과 상관없이 전부 나옵니다. 엑셀을 받으면 전달완료로 표시되고 이 목록에서 사라집니다.</div>' : '') + (ALLW ? '<div style="margin-top:7px;padding:9px 12px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:7px;font-size:12.5px;color:#92400E;line-height:1.65"><b>대기 — 아직 처리 안 된 요청 전부입니다.</b><br>기간과 상관없이 나옵니다. 어제·지난주에 들어온 건도 처리할 때까지 계속 보입니다.</div>' : '') + (BOOK ? '<div style="margin-top:7px;padding:9px 12px;background:#F0F9FF;border:1px solid #7DD3FC;border-radius:7px;font-size:12.5px;color:#075985;line-height:1.65"><b>예약 — 검토는 끝났고 반영 희망일을 기다리는 배송주기변경입니다.</b><br>안 건드리면 <b>반영일 오전 10시</b>에 자동으로 위펀 오피스에 반영되고 완료로 넘어갑니다. (관리자 패널이 열려 있는 PC가 대신 돌립니다 · 10시에 아무도 안 열려 있으면 그다음 여는 순간 돌아갑니다)</div>' : '') + '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + (ALLW ? '<button id="__wpBulkAp" class="wp-btn ok" style="padding:7px 13px">✓ 일괄승인</button><button id="__wpBulkRj" class="wp-btn dg" style="padding:7px 13px">일괄반려</button><span style="color:#cbd5e1">|</span>' : '') + '<button id="__wpRCode" class="wp-btn ' + (PEND ? 'pri' : 'gh') + '" style="padding:7px 13px">⬇ 코드전달 엑셀</button><button id="__wpRPick" class="wp-btn gh" style="padding:7px 13px">⬇ 수기피킹 엑셀</button><span style="color:#94a3b8;font-size:11px">코드전달=신규·주소·거래처명·담당자·코스·피킹방법변경 / 수기피킹=피킹 품목 양식</span></div></div><div id="__wpD1Alert"></div><div id="__wpRevList" class="wp-scroll">불러오는 중…</div>';
+    }).join('') + '<span style="color:#cbd5e1;margin:0 3px">|</span>' + actSel + (group === 'deliv' ? '<button class="wp-btn gh" id="__wpAijBtn" style="padding:7px 13px" title="AI 판단과 실제 처리의 일자별 일치율">AI 대조</button>' : '') + '</div>' + drBar('__wpRF', '__wpRT', '__wpRGo', '__wpRCsv') + (PEND ? '<div style="margin-top:7px;padding:9px 12px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:7px;font-size:12.5px;color:#9A3412;line-height:1.65"><b>미전달 — 승인은 끝났는데 아직 ' + (group === 'pick' ? '수기피킹' : '코드전달') + ' 엑셀에 안 담긴 건입니다.</b><br>위 기간과 상관없이 전부 나옵니다. 엑셀을 받으면 전달완료로 표시되고 이 목록에서 사라집니다.</div>' : '') + (ALLW ? '<div style="margin-top:7px;padding:9px 12px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:7px;font-size:12.5px;color:#92400E;line-height:1.65"><b>대기 — 아직 처리 안 된 요청 전부입니다.</b><br>기간과 상관없이 나옵니다. 어제·지난주에 들어온 건도 처리할 때까지 계속 보입니다.</div>' : '') + (BOOK ? '<div style="margin-top:7px;padding:9px 12px;background:#F0F9FF;border:1px solid #7DD3FC;border-radius:7px;font-size:12.5px;color:#075985;line-height:1.65"><b>예약 — 검토는 끝났고 반영 희망일을 기다리는 배송주기변경입니다.</b><br>안 건드리면 <b>반영일 오전 10시</b>에 자동으로 위펀 오피스에 반영되고 완료로 넘어갑니다. (관리자 패널이 열려 있는 PC가 대신 돌립니다 · 10시에 아무도 안 열려 있으면 그다음 여는 순간 돌아갑니다)</div>' : '') + '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + (ALLW ? '<button id="__wpBulkAp" class="wp-btn ok" style="padding:7px 13px">✓ 일괄승인</button><button id="__wpBulkRj" class="wp-btn dg" style="padding:7px 13px">일괄반려</button><span style="color:#cbd5e1">|</span>' : '') + '<button id="__wpRCode" class="wp-btn ' + (PEND ? 'pri' : 'gh') + '" style="padding:7px 13px">⬇ 코드전달 엑셀</button><button id="__wpRPick" class="wp-btn gh" style="padding:7px 13px">⬇ 수기피킹 엑셀</button><span style="color:#94a3b8;font-size:11px">코드전달=신규·주소·거래처명·담당자·코스·피킹방법변경 / 수기피킹=피킹 품목 양식</span></div></div><div id="__wpD1Alert"></div><div id="__wpRevList" class="wp-scroll">불러오는 중…</div>';
     document.getElementById('__wpRF').value = REV_DR.from;
     document.getElementById('__wpRT').value = REV_DR.to;
+    var _ajb = document.getElementById('__wpAijBtn');
+    if (_ajb) { _ajb.onclick = viewAij; }
     if (NODATE) {  /* 대기·미전달은 기간 개념이 없다 — 날짜칸 잠금 */
       document.getElementById('__wpRF').disabled = true;
       document.getElementById('__wpRT').disabled = true;
@@ -4167,10 +4173,21 @@ document.getElementById('__wpSave').onclick = function() {
   var EDITED = {};
   function editedApply(it) { var e = it && EDITED[it.id]; if (e && Date.now() - e.t < 15 * 60000) { it.detail = e.detail; } return it; }
   function editDetail(id, detail, admin) {
-    return api({ e: 'editdetail', id: id, detail: detail, admin: admin }).then(function(j) { EDITED[id] = { detail: detail, t: Date.now() }; return j; });
+    /* 예약 승인(배송주기변경) — 관리자가 누른 이 순간을 승인으로 대조 기록한다. 내용도 같이 고쳤으면 수정승인 */
+    var _ai = AIJ_ITEMS[id], _b0 = _ai ? String(_ai.detail || '') : '';
+    var _bk = !!_ai && !bookedOf(_ai) && /예약승인:/.test(String(detail || ''));
+    return api({ e: 'editdetail', id: id, detail: detail, admin: admin }).then(function(j) {
+      EDITED[id] = { detail: detail, t: Date.now() };
+      if (_bk && !(j && j.already)) { var _af = aijStripBook(detail), _fx = _af.trim() !== _b0.trim(); aijRecord(id, '승인', { booking: 1, fixed: _fx, before: _b0, after: _af, note: '예약 승인' }); }
+      return j;
+    });
   }
   function editApprove(id, detail, admin, note) {
-    return api({ e: 'editapprove', id: id, detail: detail, admin: admin, note: note || '' });
+    var _ai = AIJ_ITEMS[id], _b0 = _ai ? String(_ai.detail || '') : '';
+    return api({ e: 'editapprove', id: id, detail: detail, admin: admin, note: note || '' }).then(function(j) {
+      if (!(j && j.already)) { aijRecord(id, '승인', { fixed: 1, before: _b0, after: detail, note: note || '' }); }   /* 수정승인 = 승인으로 세고 수정 전·후를 남긴다 */
+      return j;
+    });
   }
   function openReviewEdit(it, pending) {
     if (!it) return;
@@ -4220,6 +4237,370 @@ document.getElementById('__wpSave').onclick = function() {
     revBadges(true);
     if (dropReqRow(id)) { return; }
     try { viewReview(); } catch (_ad) {}
+  }
+
+  /* ══════════ AI 판단 표시 · 대조 기록 (배송요청검토 5종) ══════════
+     목적: 자동 승인으로 넘어가기 전, 규칙으로 낸 판단과 담당자의 실제 처리를 건별로 대조해 일치율을 쌓는다.
+     - 표시만 한다. 승인·반려 동작, 승인 차단(ORDER_CUTOFF_MIN, 승인 시각 15시), 처리 메모(adminNote), 슬랙 회신은 건드리지 않는다.
+     - 판단은 접수 시각 기준이다(승인 시각 아님).
+     - 대조 기록은 서버 aij_logs 표에 요청 1건당 1줄. 처음 처리한 때(승인·수정승인·반려·예약 승인) 화면에 보이던 판단을 그대로 남긴다.
+     - 기준을 고치면 AIJ_RULE_VER 를 올린다. 기록에 같이 남아 기준별 일치율을 나눠 볼 수 있다. */
+  var AIJ_RULE_VER = '1';
+  var AIJ_ACTS = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1, '배송주기변경': 1, '배송메모': 1 };
+  var AIJ_SCHED = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1 };
+  var AIJ_ORDER = ['배송일정생성', '배송일정변경', '배송일정삭제', '배송주기변경', '배송메모'];
+  var AIJ_CUT = '14:00';          /* 1차 발주 마감 — 대상 배송일 2영업일 전 */
+  var AIJ_CUT_WD = 2;
+  var AIJ_DEL_MANY = 4;           /* 삭제일이 이 개수 이상이면 사람 확인 */
+  function aijYmds(v) { return String(v || '').match(/\d{4}-\d{2}-\d{2}/g) || []; }
+  function aijMd(ymd) { return String(ymd || '').slice(5).replace('-', '/'); }
+  /* all = 건드리는 날짜 전부, make = 새로 생기는 날짜, need = 위펀오피스에 이미 있어야 하는 날짜 */
+  function aijDates(it) {
+    var d = it.detail, a, o, n;
+    if (it.action === '배송일정생성') { a = aijYmds(detailGet(d, '배송일')); return { all: a, make: a, need: [], ok: a.length > 0 }; }
+    if (it.action === '배송일정삭제') { a = aijYmds(detailGet(d, '삭제일')); return { all: a, make: [], need: a, ok: a.length > 0 }; }
+    if (it.action === '배송일정변경') {
+      o = aijYmds(detailGet(d, '기존배송일')); n = aijYmds(detailGet(d, '변경배송일'));
+      return { all: o.concat(n), make: n, need: o, ok: o.length > 0 && n.length > 0 };
+    }
+    return { all: [], make: [], need: [], ok: false };
+  }
+  function aijDayList(v) {
+    return String(v || '').split(',').map(function(x) { return x.trim().replace(/요일$/, ''); })
+      .filter(function(x) { return x && x !== '-'; }).sort();
+  }
+  /* ── 배송메모: 시각 표현 판단 3가지 ──
+     A 첫 줄만 / B 새 메모 전체 / C 기존 메모에 없던 시각이 새로 들어간 경우만.
+     화면에는 C 를 보여 주고, 기록에는 셋 다 남겨 기준별 일치율을 비교한다. */
+  var AIJ_TIME = /(\d{1,2}\s*시|\d{1,2}:\d{2})/;
+  function aijNewMemo(detail) {
+    var d = String(detail || '');
+    return d.indexOf('변경메모: ') > -1 ? d.split('변경메모: ').pop() : d;
+  }
+  function aijOldMemo(detail) {
+    var d = String(detail || '');
+    if (d.indexOf('기존메모: ') !== 0) return '';
+    var o = d.split(' · 변경메모: ')[0].split(' · 1회성배송일: ')[0].split(' · 1회성요청: ')[0].slice(6);
+    return o === '(없음)' ? '' : o;
+  }
+  function aijTimeToks(s) {
+    return (String(s || '').match(/(\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?|\d{1,2}:\d{2})/g) || []).map(function(x) { return x.replace(/\s+/g, ''); });
+  }
+  function aijMemoVar(detail) {
+    var d = String(detail || ''), nm = aijNewMemo(d);
+    var fm = /(?:^| · |\n)변경메모[:：]\s*([^·\n]*)/.exec(d);
+    var first = fm ? fm[1].trim() : '';
+    var ot = aijTimeToks(aijOldMemo(d));
+    var added = aijTimeToks(nm).filter(function(x) { return ot.indexOf(x) < 0; });
+    return {
+      A: AIJ_TIME.test(first || d) ? '확인' : '승인',
+      B: AIJ_TIME.test(nm) ? '확인' : '승인',
+      C: added.length ? '확인' : '승인',
+      added: added.slice(0, 5).join(', ')
+    };
+  }
+  /* ctx.prior = 앞 요청 목록(없으면 중복 검사 생략), ctx.sched = 위펀오피스 일정 날짜 맵 {ymd:1}(없으면 「기존 배송일 없음」 검사 생략)
+     돌려주는 값: { v: '승인' | '반려' | '확인', why: 이유 한 줄, ns: 오피스 일정 조회가 더 필요한지 } */
+  function aijJudge(it, ctx) {
+    if (!it || !AIJ_ACTS[it.action]) return null;
+    ctx = ctx || {};
+    function R(v, why, ns) { return { v: v, why: why, ns: !!ns }; }
+    if (/조식/.test(String(it.branchName || ''))) return R('확인', '조식 건 · 조식팀 전달 대상');
+
+    if (it.action === '배송메모') {
+      var mv = aijMemoVar(it.detail);
+      return mv.C === '확인' ? R('확인', '새 시각 표현 ' + mv.added) : R('승인', '새 시각 표현 없음');
+    }
+
+    if (it.action === '배송주기변경') {
+      var cyc = String(detailGet(it.detail, '변경주기') || '').trim();
+      var days = aijDayList(detailGet(it.detail, '변경요일') || detailGet(it.detail, '배송요일'));
+      var wk = /^매주\s*(\d)\s*회/.exec(cyc);
+      if (wk && days.length !== +wk[1]) return R('반려', cyc + '인데 요일 ' + days.length + '개');
+      var oc = String(detailGet(it.detail, '기존주기') || '').trim();
+      var od = aijDayList(detailGet(it.detail, '기존요일'));
+      if (oc && oc !== '-' && oc === cyc && od.join(',') === days.join(',')) return R('확인', '기존과 주기·요일 같음');
+      return R('승인', '주기·요일 확인됨');
+    }
+
+    /* 배송일정 생성·변경·삭제 */
+    var dt = aijDates(it);
+    if (!dt.ok) return R('반려', '날짜 없음');
+    var first = dt.all.slice().sort()[0];
+    var cut = subWorkdays(first, AIJ_CUT_WD) + ' ' + AIJ_CUT;
+    var ts = String(it.ts || '').slice(0, 16);
+    if (ts && ts > cut) return R('반려', '발주 마감 지남 ' + aijMd(cut.slice(0, 10)) + ' ' + AIJ_CUT);
+    var off = dt.make.filter(function(x) { return !!offDayLabel(x); });
+    if (off.length) return R('반려', '휴무일 ' + off.map(aijMd).join(', '));
+    if (ctx.prior) {
+      var dup = aijDup(it, dt, ctx.prior);
+      if (dup) return R('반려', '중복 · 앞 요청 ' + aijMd(dup));
+    }
+    var ns = !ctx.sched && dt.need.length > 0;
+    if (ctx.sched && dt.need.length) {
+      var miss = dt.need.filter(function(x) { return !ctx.sched[x]; });
+      if (miss.length) return R('반려', '기존 배송일 없음 ' + miss.map(aijMd).join(', '));
+    }
+    if (it.action === '배송일정삭제' && dt.need.length >= AIJ_DEL_MANY) return R('확인', '삭제 ' + dt.need.length + '일 · 주기변경(계획일정없음) 안내 대상', ns);
+    return R('승인', '마감 전 · 중복 없음', ns);
+  }
+  /* 중복 = 같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기·완료). 처리 이력 검증(10/15 이후)에 쓴 기준과 같다 */
+  function aijKey(it) { return String(it.branchId || it.hot || it.branchName || ''); }
+  function aijDup(it, dt, prior) {
+    var key = aijKey(it), mine = dt.all.slice().sort().join(',');
+    for (var i = 0; i < prior.length; i++) {
+      var p = prior[i];
+      if (!p || p.id === it.id || p.action !== it.action) continue;
+      if (p.status !== '대기' && p.status !== '완료') continue;
+      if (aijKey(p) !== key) continue;
+      if (String(p.ts || '') >= String(it.ts || '')) continue;
+      if (aijDates(p).all.slice().sort().join(',') === mine) return dt.all.slice().sort()[0];
+    }
+    return '';
+  }
+  /* 판단 + 기록에 같이 남길 부가 정보 */
+  function aijFull(it, ctx) {
+    var j = aijJudge(it, ctx);
+    if (!j) return null;
+    j.x = { rule: AIJ_RULE_VER };
+    if (it.action === '배송메모') { var mv = aijMemoVar(it.detail), jo = /조식/.test(String(it.branchName || '')); j.x.memo = { A: jo ? '확인' : mv.A, B: jo ? '확인' : mv.B, C: jo ? '확인' : mv.C }; }
+    return j;
+  }
+
+  /* ── 화면 표시 ── */
+  var AIJ_ITEMS = {};   /* id → 요청 (처리 칸에 판단을 그린 대기 건) */
+  var AIJ_SHOWN = {};   /* id → 화면에 보여 준 판단 */
+  var AIJ_PRI = { t: 0, items: null, p: null };
+  var AIJ_SCH = {};
+  function aijAgo(n) { var k = kstDate(); k.setDate(k.getDate() - n); return ymdOf(k); }
+  /* 중복 검사용 — 최근 30일 완료된 일정 요청. 5분 캐시 */
+  function aijPriorDone() {
+    if (AIJ_PRI.items && Date.now() - AIJ_PRI.t < 300000) return Promise.resolve(AIJ_PRI.items);
+    if (AIJ_PRI.p) return AIJ_PRI.p;
+    AIJ_PRI.p = listReq({ status: '완료', from: aijAgo(30), to: todayStr() }).then(function(items) {
+      AIJ_PRI.items = items.filter(function(x) { return AIJ_SCHED[x.action]; });
+      AIJ_PRI.t = Date.now(); AIJ_PRI.p = null;
+      return AIJ_PRI.items;
+    }).catch(function() { AIJ_PRI.p = null; return []; });
+    return AIJ_PRI.p;
+  }
+  /* 위펀오피스 일정 날짜 맵. 조회가 안 되거나 일정이 0건으로 읽히면 null(검사 생략) — 읽기 실패를 「일정 없음」으로 단정하지 않는다. 3분 캐시 */
+  function aijSchedOf(it) {
+    var key = aijKey(it), c = AIJ_SCH[key];
+    if (c && Date.now() - c.t < 180000) return Promise.resolve(c.v);
+    if (!it.branchId) return Promise.resolve(null);
+    return resolveSid(it.branchId, it.branchName).then(function(ids) {
+      if (!ids || !ids.length) return null;
+      return getScheduleEvents(ids[0]).then(function(evs) {
+        if (!evs || !evs.length) return null;
+        var m = {};
+        evs.forEach(function(e) { m[String(e.deliveryDate).slice(0, 10)] = 1; });
+        return m;
+      });
+    }).catch(function() { return null; }).then(function(v) { AIJ_SCH[key] = { t: Date.now(), v: v }; return v; });
+  }
+  function aijBadgeHtml(j) {
+    var c = j.v === '승인' ? ['#0a7d47', '#ECFDF5', 'AI 승인'] : j.v === '반려' ? ['#c0392b', '#FEF2F2', 'AI 반려'] : ['#475569', '#F1F5F9', '사람 확인'];
+    return '<div style="line-height:1.35;margin-bottom:5px"><span style="display:inline-block;padding:1px 7px;border:1px solid ' + c[0] + '55;background:' + c[1] + ';color:' + c[0] + ';border-radius:5px;font-size:11.5px;font-weight:800;white-space:nowrap">' + c[2] + '</span>' +
+      '<div style="font-size:11px;color:#64748b;margin-top:2px;word-break:keep-all;white-space:normal">' + esc(j.why) + '</div></div>';
+  }
+  function aijSlot(it) {
+    return '<div class="__wpAij" data-id="' + esc(it.id) + '"><div style="font-size:11px;color:#CBD5E1;margin-bottom:5px">AI 판단…</div></div>';
+  }
+  function aijTarget(it) { return !!it && it.status === '대기' && !!AIJ_ACTS[it.action] && !bookedDate(it); }
+  function aijBadges(box, items) {
+    var q = items.filter(aijTarget);
+    if (!q.length) return;
+    q.forEach(function(it) { AIJ_ITEMS[it.id] = it; });
+    function paint(it, j) {
+      AIJ_SHOWN[it.id] = j;
+      var sp = box.querySelector('.__wpAij[data-id="' + it.id + '"]');
+      if (sp) sp.innerHTML = aijBadgeHtml(j);
+    }
+    var needPrior = q.some(function(it) { return AIJ_SCHED[it.action]; });
+    (needPrior ? aijPriorDone() : Promise.resolve([])).then(function(done) {
+      if (!document.body.contains(box)) return;
+      var prior = done.concat(items.filter(function(x) { return x.status === '대기'; }));
+      var wait = [];
+      q.forEach(function(it) {
+        var j;
+        try { j = aijFull(it, { prior: prior }); } catch (e) { j = null; }
+        if (!j) return;
+        if (j.ns) { wait.push(it); } else { paint(it, j); }
+      });
+      var idx = 0;
+      function next() {
+        if (idx >= wait.length) return;
+        var it = wait[idx++];
+        if (!document.body.contains(box)) return;   /* 화면이 바뀌었으면 중단 */
+        aijSchedOf(it).then(function(m) {
+          var j = aijFull(it, { prior: prior, sched: m || undefined });
+          if (!m) { j.why += ' (오피스 일정 미확인)'; j.x.noSched = 1; }
+          paint(it, j);
+        }).catch(function() {}).then(function() { setTimeout(next, 150); });
+      }
+      next(); next();   /* 2개 동시 — 오피스 부하 배려 */
+    }).catch(function() {});
+  }
+
+  /* ── 대조 기록 ──
+     act = '승인' | '반려'. 수정승인은 승인으로 세고 fixed=1 과 수정 전·후 내용을 따로 남긴다.
+     실패해도 승인·반려 흐름을 막지 않는다(조용히 넘어감). */
+  function aijStripBook(detail) { return String(detail || '').replace(/(?:\s·\s)?예약승인:\s*\d{4}-\d{2}-\d{2}\([^)]*\)\s*$/, ''); }
+  function aijRecord(id, act, o) {
+    try {
+      o = o || {};
+      var it = AIJ_ITEMS[id];
+      if (!it || !AIJ_ACTS[it.action]) return;
+      var j = AIJ_SHOWN[id] || aijFull(it, {});
+      if (!j) return;
+      var x = {};
+      try { x = JSON.parse(JSON.stringify(j.x || {})); } catch (e1) {}
+      x.reqTs = String(it.ts || '');
+      if (o.booking) x.booking = 1;
+      if (o.fixed) { x.before = String(o.before || '').slice(0, 3000); x.after = String(o.after || '').slice(0, 3000); }
+      if (AIJ_SCHED[it.action]) {
+        var lk = aijDates(it).all.filter(isOrderLocked);
+        if (lk.length) x.lockedAtDecide = lk.join(',');
+      }
+      var hit = j.v === '확인' ? -1 : (((j.v === '승인') === (act === '승인')) ? 1 : 0);
+      delete AIJ_SCH[aijKey(it)];
+      api({
+        e: 'aij_add', id: id, action: it.action, branch: it.branchName || '', code: it.hot || '',
+        ai: j.v, why: j.why, act: act, fixed: o.fixed ? 1 : 0, ok: hit,
+        note: String(o.note || '').slice(0, 1000), admin: REQ.name || '', extra: JSON.stringify(x)
+      }).catch(function() {});
+    } catch (e) {}
+  }
+
+  /* ── 「AI 대조」 화면 ── */
+  var AIJ_DR = { from: '', to: '' }, AIJ_ACT = '전체', AIJ_ROWS = [];
+  function aijPct(a, b) { return b ? (Math.round(a / b * 1000) / 10) + '%' : '-'; }
+  function aijX(r) { try { return JSON.parse(r.extra || '{}') || {}; } catch (e) { return {}; } }
+  function aijActLabel(r) { return r.act === '승인' ? (+r.fixed ? '수정승인' : '승인') : r.act; }
+  function aijAiLabel(v) { return v === '확인' ? '사람 확인' : ('AI ' + v); }
+  function aijIsHit(r) { return (r.ai === '승인') === (r.act === '승인'); }
+  function aijAgg(rows, keyFn, keys) {
+    var m = {}, order = keys ? keys.slice() : [];
+    rows.forEach(function(r) {
+      var k = keyFn(r);
+      if (!m[k]) { m[k] = { k: k, n: 0, judged: 0, hit: 0, human: 0, fixed: 0 }; if (order.indexOf(k) < 0) order.push(k); }
+      var o = m[k];
+      o.n++;
+      if (+r.fixed) o.fixed++;
+      if (r.ai === '확인') { o.human++; } else { o.judged++; if (aijIsHit(r)) o.hit++; }
+    });
+    var out = order.filter(function(k) { return m[k]; }).map(function(k) { return m[k]; });
+    var t = { k: '합계', n: 0, judged: 0, hit: 0, human: 0, fixed: 0 };
+    out.forEach(function(o) { t.n += o.n; t.judged += o.judged; t.hit += o.hit; t.human += o.human; t.fixed += o.fixed; });
+    return { rows: out, total: t };
+  }
+  function aijWhyKey(w) { return String(w || '').replace(/\s*\(오피스 일정 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/새 시각 표현 .+$/, '새 시각 표현 있음').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').trim(); }
+  function aijTables(rows) {
+    var T = {};
+    var H1 = ['대상 건수', 'AI 승인·반려 판단 건수', '일치 건수', '일치율', '사람 확인 건수', '수정승인 건수'];
+    function line(o) { return [o.k, o.n, o.judged, o.hit, aijPct(o.hit, o.judged), o.human, o.fixed]; }
+    var d = aijAgg(rows, function(r) { return r.day; });
+    d.rows.sort(function(a, b) { return String(b.k).localeCompare(String(a.k)); });
+    T.day = { title: '일자별', head: ['처리일'].concat(H1), rows: d.rows.map(line).concat(d.rows.length ? [line(d.total)] : []) };
+    var a = aijAgg(rows, function(r) { return r.action; }, AIJ_ORDER);
+    T.act = { title: '작업별', head: ['작업'].concat(H1), rows: a.rows.map(line).concat(a.rows.length ? [line(a.total)] : []) };
+    /* 판단 이유별 — 어느 기준이 맞고 틀리는지 보고 기준을 고치는 데 쓴다 */
+    var wm = {}, wo = [];
+    rows.forEach(function(r) {
+      var k = r.action + '|' + r.ai + '|' + aijWhyKey(r.why);
+      if (!wm[k]) { wm[k] = { a: r.action, ai: r.ai, why: aijWhyKey(r.why), n: 0, ap: 0, rj: 0 }; wo.push(k); }
+      wm[k].n++;
+      if (r.act === '승인') wm[k].ap++; else wm[k].rj++;
+    });
+    wo.sort(function(x, y) { return (AIJ_ORDER.indexOf(wm[x].a) - AIJ_ORDER.indexOf(wm[y].a)) || (wm[y].n - wm[x].n); });
+    T.why = { title: '판단 이유별', head: ['작업', 'AI 판단', '판단 이유', '건수', '실제 승인', '실제 반려', '일치율'], rows: wo.map(function(k) { var o = wm[k]; return [o.a, aijAiLabel(o.ai), o.why, o.n, o.ap, o.rj, o.ai === '확인' ? '-' : aijPct(o.ai === '승인' ? o.ap : o.rj, o.n)]; }) };
+    /* 배송메모 기준별 비교 */
+    var mr = rows.filter(function(r) { return r.action === '배송메모' && aijX(r).memo; });
+    var names = { A: 'A. 첫 줄만', B: 'B. 메모 전체', C: 'C. 새로 들어간 시각만 (화면 표시 기준)' };
+    T.memo = { title: '배송메모 기준별', head: ['기준', '대상 건수', 'AI 승인 판단', '그중 실제 승인', '일치율', '사람 확인', '사람 확인 중 실제 반려'], rows: !mr.length ? [] : ['A', 'B', 'C'].map(function(v) {
+      var ok = 0, okAp = 0, hu = 0, huRj = 0;
+      mr.forEach(function(r) { var m = aijX(r).memo[v]; if (m === '승인') { ok++; if (r.act === '승인') okAp++; } else { hu++; if (r.act !== '승인') huRj++; } });
+      return [names[v], mr.length, ok, okAp, aijPct(okAp, ok), hu, huRj];
+    }) };
+    function memoOf(r) { var x = aijX(r), m = []; if (x.lockedAtDecide) m.push('처리 시점에 발주 마감 지남'); if (x.booking) m.push('예약 승인'); if (x.noSched) m.push('오피스 일정 미확인'); return m.join(' · '); }
+    var bad = rows.filter(function(r) { return r.ai !== '확인' && !aijIsHit(r); });
+    T.bad = { title: '불일치 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '처리 메모(반려 사유)', '처리자', '비고'], rows: bad.map(function(r) { return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), r.note || '', r.admin || '', memoOf(r)]; }) };
+    var fx = rows.filter(function(r) { return +r.fixed; });
+    T.fix = { title: '수정승인 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '수정 전', '수정 후', '처리자'], rows: fx.map(function(r) { var x = aijX(r); return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, x.before || '', x.after || '', r.admin || '']; }) };
+    T.all = { title: '전체 기록', head: ['처리 시각', '접수 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '일치 여부', '처리 메모(반려 사유)', '처리자', '비고', '기준 번호'], rows: rows.map(function(r) { var x = aijX(r); return [r.ts, x.reqTs || '', r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), r.ai === '확인' ? '사람 확인' : (aijIsHit(r) ? '일치' : '불일치'), r.note || '', r.admin || '', memoOf(r), x.rule || '']; }) };
+    return T;
+  }
+  function aijTableHtml(t, wide, emptyMsg) {
+    if (!t.rows.length) return '<div style="color:#94a3b8;padding:12px 4px;font-size:13px">' + esc(emptyMsg || '해당 건이 없습니다.') + '</div>';
+    var h = '<div class="wp-scroll" style="max-height:420px;overflow:auto;border-radius:8px"><table class="wp-tbl"><thead><tr>' + t.head.map(function(c) { return '<th style="text-align:center;white-space:nowrap">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    t.rows.forEach(function(r) {
+      var sum = r[0] === '합계';
+      h += '<tr' + (sum ? ' style="background:#F8FAFC;font-weight:800"' : '') + '>' + r.map(function(c, i) {
+        var long = wide && wide.indexOf(i) > -1;
+        return '<td style="text-align:' + (long ? 'left' : 'center') + ';' + (long ? 'white-space:normal;word-break:keep-all;min-width:180px;max-width:360px' : 'white-space:nowrap') + ';padding:7px 10px;border-bottom:1px solid #EEF2F6">' + esc(c) + '</td>';
+      }).join('') + '</tr>';
+    });
+    return h + '</tbody></table></div>';
+  }
+  function aijPaint() {
+    var body = document.getElementById('__wpAjBody');
+    if (!body) return;
+    var rows = AIJ_ROWS.filter(function(r) { return AIJ_ACT === '전체' || r.action === AIJ_ACT; });
+    var T = aijTables(rows);
+    function sec(title, desc, html) { return '<div style="margin-top:18px"><div style="font-weight:800;font-size:14.5px;color:#0F172A">' + esc(title) + '</div>' + (desc ? '<div style="font-size:12.5px;color:#64748b;margin:3px 0 7px;line-height:1.5;word-break:keep-all">' + esc(desc) + '</div>' : '<div style="height:7px"></div>') + html + '</div>'; }
+    body.innerHTML =
+      sec('일자별 일치율', '일치율 = 일치 건수 ÷ AI가 승인 또는 반려로 판단한 건수입니다. 「사람 확인」 건은 일치율에서 빼고 건수만 보여 줍니다. 수정승인은 승인으로 셉니다.', aijTableHtml(T.day, null, '이 기간에 기록된 처리 건이 없습니다.')) +
+      sec('작업별 일치율', '', aijTableHtml(T.act)) +
+      sec('판단 이유별 실제 처리', '판단 이유마다 실제로 승인됐는지 반려됐는지 보여 줍니다. 판단 기준을 고칠 때 봅니다.', aijTableHtml(T.why, [2])) +
+      sec('배송메모 기준별 비교', '같은 메모 건에 세 가지 기준을 모두 적용한 결과입니다. 처리 칸에는 C 기준을 표시합니다.', aijTableHtml(T.memo, null, '배송메모 처리 건이 없습니다.')) +
+      sec('불일치 건', 'AI 판단과 실제 처리가 다른 건입니다.', aijTableHtml(T.bad, [4, 6, 8, 10], '불일치 건이 없습니다.')) +
+      sec('수정승인 건', '담당자가 내용을 고쳐서 승인한 건입니다. 무엇을 고쳤는지 봅니다.', aijTableHtml(T.fix, [4, 6, 7, 8], '수정승인 건이 없습니다.'));
+  }
+  function aijExcel() {
+    var rows = AIJ_ROWS.filter(function(r) { return AIJ_ACT === '전체' || r.action === AIJ_ACT; });
+    if (!rows.length) { toast('내려받을 기록이 없습니다', '#c0392b'); return; }
+    ensureXLSX().then(function() {
+      var T = aijTables(rows), wb = XLSX.utils.book_new();
+      ['day', 'act', 'why', 'memo', 'bad', 'fix', 'all'].forEach(function(k) {
+        var ws = XLSX.utils.aoa_to_sheet([T[k].head].concat(T[k].rows));
+        ws['!cols'] = T[k].head.map(function(h) { return { wch: /이유|메모|수정 전|수정 후|거래처|기준$/.test(h) ? 36 : 16 }; });
+        XLSX.utils.book_append_sheet(wb, ws, T[k].title);
+      });
+      XLSX.writeFile(wb, 'AI대조_' + AIJ_DR.from + '_' + AIJ_DR.to + '.xlsx');
+    }).catch(function(e) { alert('엑셀 만들기 실패: ' + ((e && e.message) || e)); });
+  }
+  function viewAij() {
+    if (!AIJ_DR.from) { AIJ_DR.from = aijAgo(6); AIJ_DR.to = todayStr(); }
+    VIEW.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' +
+      '<button class="wp-btn gh" id="__wpAjBack" style="padding:7px 13px">← 배송요청검토</button>' +
+      '<b style="font-size:15.5px;margin:0 8px;color:#0F172A">AI 대조</b>' +
+      '<input type="date" id="__wpAjF" class="wp-inp"><span style="color:#94a3b8">~</span><input type="date" id="__wpAjT" class="wp-inp">' +
+      '<select id="__wpAjA" class="wp-inp" style="min-height:37px;padding:7px 9px;max-width:190px"><option value="전체">전체 작업</option>' + AIJ_ORDER.map(function(a) { return '<option value="' + esc(a) + '"' + (a === AIJ_ACT ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
+      '<button class="wp-btn pri" id="__wpAjGo" style="padding:7px 13px">조회</button>' +
+      '<button class="wp-btn gh" id="__wpAjX" style="padding:7px 13px">엑셀</button></div>' +
+      '<div style="font-size:12.5px;color:#64748b;line-height:1.6;word-break:keep-all">담당자가 승인·수정승인·반려를 누른 순간, 처리 칸에 보이던 AI 판단과 실제 처리를 대조한 기록입니다. 처리일 기준으로 조회합니다.</div>' +
+      '<div id="__wpAjBody"><div style="color:#94a3b8;padding:14px">불러오는 중…</div></div>';
+    document.getElementById('__wpAjF').value = AIJ_DR.from;
+    document.getElementById('__wpAjT').value = AIJ_DR.to;
+    function load() {
+      AIJ_DR.from = document.getElementById('__wpAjF').value;
+      AIJ_DR.to = document.getElementById('__wpAjT').value;
+      var body = document.getElementById('__wpAjBody');
+      body.innerHTML = '<div style="color:#94a3b8;padding:14px">불러오는 중…</div>';
+      api({ e: 'aij_list', from: AIJ_DR.from, to: AIJ_DR.to }).then(function(j) {
+        AIJ_ROWS = (j && j.logs) || [];
+        aijPaint();
+      }).catch(function(e) {
+        var b2 = document.getElementById('__wpAjBody');
+        if (b2) b2.innerHTML = '<div style="color:#b00;padding:12px">대조 기록을 불러오지 못했습니다: ' + esc((e && e.message) || e) + '</div>';
+      });
+    }
+    document.getElementById('__wpAjBack').onclick = function() { viewReview(); };
+    document.getElementById('__wpAjGo').onclick = load;
+    document.getElementById('__wpAjX').onclick = aijExcel;
+    document.getElementById('__wpAjA').onchange = function() { AIJ_ACT = this.value; aijPaint(); };
+    load();
   }
 
   function renderReqTable(elId, items, admin, opt) {
@@ -4289,6 +4670,8 @@ document.getElementById('__wpSave').onclick = function() {
         } else {
           last = '<td>' + doneInfo + sentInfo + '</td>';
         }
+        /* AI 판단 자리 — 대기 중인 5종만. 내용은 aijBadges 가 채운다 */
+        if (aijTarget(it)) { last = last.replace(/^<td[^>]*>/, function(m0) { return m0 + aijSlot(it); }); }
       } else {
         var _mine = (String(it.email || '') === String(REQ.email || ''));
         var _lastInner;
@@ -4401,6 +4784,7 @@ document.getElementById('__wpSave').onclick = function() {
       };
     });
     if (admin) dvBadges(box, items); /* 주기변경·일정 건 방문/택배 뱃지 (대기 건만) */
+    if (admin) aijBadges(box, items); /* AI 판단 표시 (대기 중인 배송요청 5종) */
   }
 
   /* ---- 배송방법(방문/택배) 조회 — 서비스 정보수정 페이지에서 읽음. 3일 캐시 ---- */
