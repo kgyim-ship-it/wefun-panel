@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1425';
+  var PANEL_BUILD = '20261210-1432';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4309,7 +4309,7 @@ document.getElementById('__wpSave').onclick = function() {
 
     if (it.action === '배송메모') {
       var mv = aijMemoVar(it.detail);
-      return mv.C === '확인' ? R('확인', '새 시각 표현 ' + mv.added) : R('승인', '새 시각 표현 없음');
+      return mv.C === '확인' ? R('확인', '메모에 새 시각 추가 (' + mv.added + ')') : R('승인', '메모에 새 시각 없음');
     }
 
     if (it.action === '배송주기변경') {
@@ -4400,9 +4400,9 @@ document.getElementById('__wpSave').onclick = function() {
     }).catch(function() { return null; }).then(function(v) { AIJ_SCH[key] = { t: Date.now(), v: v }; return v; });
   }
   function aijBadgeHtml(j) {
-    var c = j.v === '승인' ? ['#0a7d47', '#ECFDF5', 'AI 승인'] : j.v === '반려' ? ['#c0392b', '#FEF2F2', 'AI 반려'] : ['#475569', '#F1F5F9', '사람 확인'];
-    return '<div style="line-height:1.35"><span style="display:inline-block;padding:1px 7px;border:1px solid ' + c[0] + '55;background:' + c[1] + ';color:' + c[0] + ';border-radius:5px;font-size:11.5px;font-weight:800;white-space:nowrap">' + c[2] + '</span>' +
-      '<div style="font-size:11.5px;color:#475569;margin-top:3px;word-break:keep-all;white-space:normal">' + esc(j.why) + '</div></div>';
+    var c = j.v === '승인' ? ['#0a7d47', '승인'] : j.v === '반려' ? ['#c0392b', '반려'] : ['#475569', '사람 확인'];
+    return '<div style="line-height:1.45;font-size:12.5px;word-break:keep-all;white-space:normal"><div style="white-space:nowrap"><span style="color:#64748b">판단 : </span><b style="color:' + c[0] + '">' + c[1] + '</b></div>' +
+      '<div style="color:#334155"><span style="color:#64748b">사유 : </span>' + esc(j.why) + '</div></div>';
   }
   function aijSlot(it) {
     return '<div class="__wpAij" data-id="' + esc(it.id) + '"><div style="font-size:11px;color:#CBD5E1">판단 중…</div></div>';
@@ -4495,7 +4495,7 @@ document.getElementById('__wpSave').onclick = function() {
     out.forEach(function(o) { t.n += o.n; t.judged += o.judged; t.hit += o.hit; t.human += o.human; t.fixed += o.fixed; });
     return { rows: out, total: t };
   }
-  function aijWhyKey(w) { return String(w || '').replace(/\s*\(오피스 일정 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/새 시각 표현 .+$/, '새 시각 표현 있음').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').trim(); }
+  function aijWhyKey(w) { return String(w || '').replace(/\s*\(오피스 일정 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/메모에 새 시각 추가.*$/, '메모에 새 시각 추가').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').trim(); }
   function aijTables(rows) {
     var T = {};
     var H1 = ['대상 건수', 'AI 승인·반려 판단 건수', '일치 건수', '일치율', '사람 확인 건수', '수정승인 건수'];
@@ -4624,7 +4624,7 @@ document.getElementById('__wpSave').onclick = function() {
       [admin ? '처리' : '처리결과', admin ? 178 : 150]
     ];
     var aiCol = !!admin && items.some(aijTarget);   /* AI 판단 칸 — 대기 중인 배송요청 5종이 있을 때만 「상태」 왼쪽에 둔다 */
-    if (aiCol) { cols.splice(cols.length - 2, 0, ['AI 판단', 150]); }
+    if (aiCol) { cols.splice(cols.length - 2, 0, ['AI 판단', 170]); }
     if (sel) { cols.unshift(['<input type="checkbox" id="__wpSelAll" title="전체 선택/해제" style="cursor:pointer">', 30]); }
     var h = '<table class="wp-tbl" style="table-layout:fixed;width:100%"><thead><tr>' + cols.map(function(c) {
       return '<th style="' + (c[1] ? 'width:' + c[1] + 'px;' : '') + '">' + c[0] + '</th>';
