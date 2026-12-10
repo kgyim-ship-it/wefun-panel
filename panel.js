@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1835';
+  var PANEL_BUILD = '20261210-1840';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4534,8 +4534,14 @@ document.getElementById('__wpSave').onclick = function() {
     if (cyc.indexOf('격주') > -1) return 2;
     return 0;
   }
+  /* 요청 내용의 한 칸 — ' · ' 로만 나눈다(주소 안의 가운뎃점 · 쌍점을 값으로 지킨다) */
+  function aijField(detail, key) {
+    var ps = String(detail || '').split(' · ');
+    for (var i = 0; i < ps.length; i++) { var x = ps[i].indexOf(': '); if (x > 0 && ps[i].slice(0, x).trim() === key) return ps[i].slice(x + 2).trim(); }
+    return '';
+  }
   function aijNewAddrKey(it) {
-    var k = (String(detailGet(it.detail, '주소') || '') + '|' + String(detailGet(it.detail, '상세주소') || '')).replace(/\s+/g, '');
+    var k = (aijField(it.detail, '주소') + '|' + aijField(it.detail, '상세주소')).replace(/\s+/g, '');
     return k.length > 6 ? k : '';
   }
   function aijNewFlags(it, priorNew) {
