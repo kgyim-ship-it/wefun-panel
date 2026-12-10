@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261210-1845';
+  var PANEL_BUILD = '20261210-1900';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4506,7 +4506,7 @@ document.getElementById('__wpSave').onclick = function() {
       if (visit) return R('반려', '방문 고객사 · 위펀오피스에서 직접 수정');
       if (!parcel) return R('확인', '배송형태 미확인 (방문 · 택배 확인 필요)');
     }
-    if (row) {
+    if (row && !ctx.past) {   /* 이미 처리된 건은 위펀오피스 값이 처리 뒤의 값이라 비교하지 않는다(미리 보기) */
       var same = '';
       if (it.action === '코스변경') { var nc = aijNz(detailGet(d, '변경코스')); if (nc && nc === aijNz(row.course)) same = '코스 ' + row.course; }
       if (it.action === '거래처명변경') { var nn2 = aijNz(detailGet(d, '변경거래처명')); if (nn2 && nn2 === aijNz(row.name)) same = '거래처명 ' + row.name; }
@@ -4659,7 +4659,12 @@ document.getElementById('__wpSave').onclick = function() {
   function aijSlot(it) {
     return '<div class="__wpAij" data-id="' + esc(it.id) + '"><div style="font-size:11px;color:#CBD5E1">판단 중…</div></div>';
   }
-  function aijTarget(it) { return !!it && it.status === '대기' && !!AIJ_SHOW[it.action] && !bookedDate(it); }
+  /* 미리 보기(테스트용) — window.__wpAijPreview = 1 로 켠 화면에서만. 이미 처리된 건에도 AI 판단 칸을 그리고,
+     AI 대조 · AI 학습일지를 과거 처리 이력에 지금 기준을 적용한 결과로 채워 본다. 기록은 남기지 않는다. 평소에는 꺼져 있다. */
+  var AIJ_PREVIEW = false, AIJ_PV_ON = false;
+  try { AIJ_PREVIEW = window.__wpAijPreview === 1; AIJ_PV_ON = AIJ_PREVIEW; } catch (_pv) {}
+  function aijPast(it) { return AIJ_PREVIEW && !!it && (it.status === '완료' || it.status === '반려'); }
+  function aijTarget(it) { return !!it && !!AIJ_SHOW[it.action] && ((it.status === '대기' && !bookedDate(it)) || aijPast(it)); }
   function aijBadges(box, items) {
     /* 대조 기록 대상(배송VOC 포함)은 판단 칸이 없어도 요청 내용을 잡아 둔다 */
     items.forEach(function(it) { if (it && it.status === '대기' && AIJ_REC[it.action] && !bookedDate(it)) AIJ_ITEMS[it.id] = it; });
@@ -4681,7 +4686,7 @@ document.getElementById('__wpSave').onclick = function() {
         var j;
         try { j = aijFull(it, { prior: prior, priorNew: priorNew }); } catch (e) { j = null; }
         if (!j) return;
-        if (j.ns) { wait.push(it); } else { paint(it, j); }
+        if (j.ns && (it.status === '대기' || AIJ_SYN[it.action])) { wait.push(it); } else { paint(it, j); }
       });
       var idx = 0;
       function next() {
@@ -4690,7 +4695,7 @@ document.getElementById('__wpSave').onclick = function() {
         if (!document.body.contains(box)) return;   /* 화면이 바뀌었으면 중단 */
         var p = AIJ_SYN[it.action] ?
           aijOfficeRow(it).then(function(row) {
-            var j = aijFull(it, { row: row || null });
+            var j = aijFull(it, { row: row || null, past: it.status !== '대기' });
             if (!row) { j.why += ' (위펀오피스 미확인)'; j.x.noOffice = 1; }
             return j;
           }) :
@@ -4886,6 +4891,30 @@ document.getElementById('__wpSave').onclick = function() {
     return h + '</tbody></table></div>';
   }
   function aijSec(title, desc, html) { return '<div style="margin-top:18px"><div style="font-weight:800;font-size:14.5px;color:#0F172A">' + esc(title) + '</div>' + (desc ? '<div style="font-size:12.5px;color:#64748b;margin:3px 0 7px;line-height:1.5;word-break:keep-all">' + esc(desc) + '</div>' : '<div style="height:7px"></div>') + html + '</div>'; }
+  function aijPreviewLogs(from, to) {
+    return listReq({ from: from, to: to }).then(function(items) {
+      var done = items.filter(function(x) { return AIJ_REC[x.action] && (x.status === '완료' || x.status === '반려'); })
+        .sort(function(a, b) { return String(a.ts || '').localeCompare(String(b.ts || '')); });
+      return done.map(function(it) {
+        var j = aijFull(it, { prior: done, priorNew: done, row: null, past: true });
+        var act = it.status === '완료' ? '승인' : '반려', x = j.x || {};
+        x.reqTs = String(it.ts || ''); x.preview = 1;
+        if (it.action === AIJ_NEW && act !== '승인') { x.rejCat = aijNewRejCat(it.adminNote); x.flagHit = (AIJ_NEW_CAT_FLAG[x.rejCat] && (x.flags || []).indexOf(AIJ_NEW_CAT_FLAG[x.rejCat]) > -1) ? 1 : 0; }
+        var ts = String(it.decidedTs || it.ts || '').replace('T', ' ').slice(0, 16);
+        return { id: it.id, ts: ts, day: ts.slice(0, 10), action: it.action, branch: it.branchName || '', code: it.hot || '', ai: j.v, why: j.why, act: act,
+          fixed: /수정반영/.test(String(it.adminNote || '')) ? 1 : 0, ok: 0, note: String(it.adminNote || ''), admin: it.admin || '', extra: JSON.stringify(x) };
+      });
+    });
+  }
+  function aijLoadLogs(from, to) {
+    if (AIJ_PV_ON) return aijPreviewLogs(from, to);
+    return api({ e: 'aij_list', from: from, to: to }).then(function(j) { return (j && j.logs) || []; });
+  }
+  function aijPvBarHtml() {
+    if (!AIJ_PREVIEW) return '';
+    return '<div style="margin:8px 0 2px;padding:9px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:7px;font-size:12.5px;color:#1E3A8A;line-height:1.6;word-break:keep-all"><label style="cursor:pointer;font-weight:700"><input type="checkbox" id="__wpAjPv"' + (AIJ_PV_ON ? ' checked' : '') + ' style="vertical-align:-2px;margin-right:5px">과거 처리 이력으로 미리 보기</label>' +
+      '<br>켜면 기간 안에 접수된 처리 건에 지금 기준을 적용한 결과를 보여 줍니다. 실제 대조 기록이 아니고 기록도 남기지 않습니다. 시너지 변경 5종은 요청 내용과 거래처명만으로 판단한 값입니다(위펀오피스 조회 없음).</div>';
+  }
   function aijCurRows() {
     return aijGrpRows(AIJ_ROWS, AIJ_GRP).filter(function(r) { return AIJ_ACT === '전체' || r.action === AIJ_ACT; });
   }
@@ -4951,7 +4980,7 @@ document.getElementById('__wpSave').onclick = function() {
     x = document.getElementById('__wpNavLog'); if (x) x.onclick = viewAijLog;
   }
   function viewAij() {
-    if (!AIJ_DR.from) { AIJ_DR.from = aijAgo(6); AIJ_DR.to = todayStr(); }
+    if (!AIJ_DR.from) { AIJ_DR.from = aijAgo(AIJ_PREVIEW ? 29 : 6); AIJ_DR.to = todayStr(); }
     if (AIJ_GRP_ACTS[AIJ_GRP].indexOf(AIJ_ACT) < 0) AIJ_ACT = '전체';
     VIEW.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' + aijNavHtml('cmp') +
       aijGrpSelHtml('__wpAjG', AIJ_GRP_KEYS, AIJ_GRP) +
@@ -4960,6 +4989,7 @@ document.getElementById('__wpSave').onclick = function() {
       '<button class="wp-btn pri" id="__wpAjGo" style="padding:7px 13px">조회</button>' +
       '<button class="wp-btn gh" id="__wpAjX" style="padding:7px 13px">엑셀</button></div>' +
       '<div style="font-size:12.5px;color:#64748b;line-height:1.6;word-break:keep-all">담당자가 승인·수정승인·반려를 누른 순간, AI 판단 칸에 보이던 내용과 실제 처리를 대조한 기록입니다. 처리일 기준으로 조회합니다.</div>' +
+      aijPvBarHtml() +
       '<div id="__wpAjBody"><div style="color:#94a3b8;padding:14px">불러오는 중…</div></div>';
     document.getElementById('__wpAjF').value = AIJ_DR.from;
     document.getElementById('__wpAjT').value = AIJ_DR.to;
@@ -4969,8 +4999,8 @@ document.getElementById('__wpSave').onclick = function() {
       AIJ_DR.to = document.getElementById('__wpAjT').value;
       var body = document.getElementById('__wpAjBody');
       body.innerHTML = '<div style="color:#94a3b8;padding:14px">불러오는 중…</div>';
-      api({ e: 'aij_list', from: AIJ_DR.from, to: AIJ_DR.to }).then(function(j) {
-        AIJ_ROWS = (j && j.logs) || [];
+      aijLoadLogs(AIJ_DR.from, AIJ_DR.to).then(function(rows) {
+        AIJ_ROWS = rows;
         aijPaint();
       }).catch(function(e) {
         var b2 = document.getElementById('__wpAjBody');
@@ -4981,6 +5011,8 @@ document.getElementById('__wpSave').onclick = function() {
     document.getElementById('__wpAjGo').onclick = load;
     document.getElementById('__wpAjX').onclick = aijExcel;
     document.getElementById('__wpAjG').onchange = function() { AIJ_GRP = this.value; AIJ_ACT = '전체'; document.getElementById('__wpAjAWrap').innerHTML = aijActSelHtml(); bindAct(); aijPaint(); };
+    var pv = document.getElementById('__wpAjPv');
+    if (pv) pv.onchange = function() { AIJ_PV_ON = this.checked; load(); };
     bindAct();
     load();
   }
@@ -5046,7 +5078,7 @@ document.getElementById('__wpSave').onclick = function() {
     }).catch(function(e) { alert('엑셀 만들기 실패: ' + ((e && e.message) || e)); });
   }
   function viewAijLog() {
-    if (!AIJ_LOG_DR.from) { AIJ_LOG_DR.from = AIJ_JOURNAL[0].day; AIJ_LOG_DR.to = todayStr(); }
+    if (!AIJ_LOG_DR.from) { AIJ_LOG_DR.from = AIJ_PREVIEW ? aijAgo(29) : AIJ_JOURNAL[0].day; AIJ_LOG_DR.to = todayStr(); }
     if (AIJ_LOG_GRP !== 'deliv' && AIJ_LOG_GRP !== 'syn') AIJ_LOG_GRP = 'deliv';
     VIEW.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' + aijNavHtml('log') +
       aijGrpSelHtml('__wpAlG', ['deliv', 'syn'], AIJ_LOG_GRP) +
@@ -5054,14 +5086,15 @@ document.getElementById('__wpSave').onclick = function() {
       '<button class="wp-btn pri" id="__wpAlGo" style="padding:7px 13px">조회</button>' +
       '<button class="wp-btn gh" id="__wpAlX" style="padding:7px 13px">엑셀</button></div>' +
       '<div style="font-size:12.5px;color:#64748b;line-height:1.6;word-break:keep-all">대조 기록을 근거로 판단 기준을 고쳐 나간 이력입니다. 지금 적용 중인 기준 번호는 ' + esc(AIJ_RULE_VER) + '번입니다.</div>' +
+      (AIJ_PV_ON ? '<div style="margin:8px 0 2px;padding:9px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:7px;font-size:12.5px;color:#1E3A8A;line-height:1.6;word-break:keep-all"><b>과거 처리 이력으로 미리 보기</b> — 보완 후보와 기준 번호별 일치율은 기간 안에 접수된 처리 건에 지금 기준을 적용한 결과입니다. 실제 대조 기록이 아닙니다.</div>' : '') +
       '<div id="__wpAlBody"><div style="color:#94a3b8;padding:14px">불러오는 중…</div></div>';
     document.getElementById('__wpAlF').value = AIJ_LOG_DR.from;
     document.getElementById('__wpAlT').value = AIJ_LOG_DR.to;
     function load() {
       AIJ_LOG_DR.from = document.getElementById('__wpAlF').value;
       AIJ_LOG_DR.to = document.getElementById('__wpAlT').value;
-      api({ e: 'aij_list', from: AIJ_LOG_DR.from, to: AIJ_LOG_DR.to }).then(function(j) {
-        AIJ_LOG_ROWS = (j && j.logs) || [];
+      aijLoadLogs(AIJ_LOG_DR.from, AIJ_LOG_DR.to).then(function(rows) {
+        AIJ_LOG_ROWS = rows;
         aijLogPaint();
       }).catch(function() { AIJ_LOG_ROWS = []; aijLogPaint(); });   /* 대조 기록을 못 불러와도 기준 변경 이력은 보여 준다 */
     }
