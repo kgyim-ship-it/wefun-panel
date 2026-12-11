@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261211-1147';
+  var PANEL_BUILD = '20261211-1330';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4346,15 +4346,21 @@ document.getElementById('__wpSave').onclick = function() {
     aijSegs(aijOldMemo(d)).forEach(function(x) { old[aijSegKey(x)] = 1; });
     var added = aijSegs(aijNewMemo(d)).filter(function(x) { return !old[aijSegKey(x)]; });
     var cls = added.map(aijSegClass);
-    var once = aijSegs(aijOnceText(d)).map(aijSegClass);
-    if (cls.indexOf('P') > -1) return { v: '확인', why: '시간 지정 배송 요청으로 보임', k: 'P' };
-    if (once.indexOf('P') > -1 || once.indexOf('X') > -1) return { v: '확인', why: '1회성 요청에 시간 지정 · 배차 담당자 확인', k: 'O' };
-    if (cls.indexOf('X') > -1) return { v: '확인', why: '새 시간 표현 · 제한 안내인지 지정 요청인지 확인', k: 'X' };
-    if (cls.indexOf('L') > -1) return { v: '승인', why: '시간 제한 안내 (배송 시간 지정 아님)', k: 'L' };
-    return { v: '승인', why: '새 시간 표현 없음', k: 'N' };
+    var onceSeg = aijSegs(aijOnceText(d)), once = onceSeg.map(aijSegClass);
+    function pick(arr, src, c) { var o = []; arr.forEach(function(x, i) { if (c.indexOf(x) > -1) o.push(src[i]); }); return o; }
+    function out(v, why, k) { return { v: v, why: why, k: k, added: added, P: pick(cls, added, 'P'), X: pick(cls, added, 'X'), L: pick(cls, added, 'L'), O: pick(once, onceSeg, 'PX') }; }
+    if (cls.indexOf('P') > -1) return out('확인', '시간 지정 배송 요청으로 보임', 'P');
+    if (once.indexOf('P') > -1 || once.indexOf('X') > -1) return out('확인', '1회성 요청에 시간 지정 · 배차 담당자 확인', 'O');
+    if (cls.indexOf('X') > -1) return out('확인', '새 시간 표현 · 제한 안내인지 지정 요청인지 확인', 'X');
+    if (cls.indexOf('L') > -1) return out('승인', '시간 제한 안내 (배송 시간 지정 아님)', 'L');
+    return out('승인', '새 시간 표현 없음', 'N');
   }
+  /* 판단 과정에 보여 줄 값 다듬기 */
+  function aijMdW(ymd) { var p = String(ymd || '').split('-'); if (p.length < 3) return String(ymd || ''); return aijMd(ymd) + '(' + '일월화수목금토'.charAt(new Date(+p[0], +p[1] - 1, +p[2]).getDay()) + ')'; }
+  function aijTsS(ts) { return String(ts || '').slice(5, 16).replace('-', '/'); }
+  function aijQ(arr) { return arr.length ? arr.slice(0, 3).map(function(x) { x = String(x); return '「' + (x.length > 46 ? x.slice(0, 46) + '…' : x) + '」'; }).join(' ') + (arr.length > 3 ? ' 외 ' + (arr.length - 3) + '개' : '') : '없음'; }
   /* ctx.prior = 앞 요청 목록(없으면 중복 검사 생략), ctx.sched = 위펀오피스 일정 날짜 맵 {ymd:1}(없으면 「기존 배송일 없음」 검사 생략)
-     돌려주는 값: { v: '승인' | '반려' | '확인', why: 이유 한 줄, ns: 오피스 일정 조회가 더 필요한지 } */
+     돌려주는 값: { v: '승인' | '반려' | '확인', why: 이유 한 줄, ns: 오피스 일정 조회가 더 필요한지, st: 판단 과정 [순서, 기준, 이 건의 값, 결과] } */
   function aijJudge(it, ctx) {
     if (!it) return null;
     ctx = ctx || {};
@@ -4363,11 +4369,25 @@ document.getElementById('__wpSave').onclick = function() {
     if (it.action === AIJ_DT) return { v: '답변', why: '회신승인을 누르면 배송일정 조회 결과로 답변', ns: false };
     if (it.action === AIJ_VOCA) return { v: '기록', why: '', ns: false };
     if (!AIJ_ACTS[it.action]) return null;
-    function R(v, why, ns) { return { v: v, why: why, ns: !!ns }; }
-    if (/조식/.test(String(it.branchName || ''))) return R('확인', '조식 건 · 조식팀 전달 대상');
+    var st = [];
+    function S(n, rule, val, res) { st.push([n, rule, val, res]); }
+    function R(v, why, ns) { return { v: v, why: why, ns: !!ns, st: st }; }
+    var jo = /조식/.test(String(it.branchName || ''));
+    S('공통', '거래처명에 「조식」이 있는지', String(it.branchName || ''), jo ? '사람 확인' : '통과');
+    if (jo) return R('확인', '조식 건 · 조식팀 전달 대상');
 
     if (it.action === '배송메모') {
       var md = aijMemoD(it.detail);
+      S('-', '새로 들어간 문장 (기존 메모에 있던 문장은 빼고 봅니다)', aijQ(md.added), '-');
+      S('1', '시간 지정 배송 요청으로 보이는 문장이 있는지', aijQ(md.P), md.P.length ? '사람 확인' : '통과');
+      if (md.k === 'P') return R(md.v, md.why);
+      S('2', '1회성 요청에 시간 지정이 있는지', aijQ(md.O), md.O.length ? '사람 확인' : '통과');
+      if (md.k === 'O') return R(md.v, md.why);
+      S('3', '제한 안내인지 지정 요청인지 구분이 안 되는 시간 표현이 있는지', aijQ(md.X), md.X.length ? '사람 확인' : '통과');
+      if (md.k === 'X') return R(md.v, md.why);
+      S('4', '시간 제한 안내 (몇 시 이전 금지 · 이후 불가 · 점심시간 미진행 · 몇 시 이후 요청)', aijQ(md.L), md.L.length ? '승인' : '-');
+      if (md.k === 'L') return R(md.v, md.why);
+      S('5', '새 시간 표현이 없음', '해당', '승인');
       return R(md.v, md.why);
     }
 
@@ -4375,32 +4395,40 @@ document.getElementById('__wpSave').onclick = function() {
       var cyc = String(detailGet(it.detail, '변경주기') || '').trim();
       var days = aijDayList(detailGet(it.detail, '변경요일') || detailGet(it.detail, '배송요일'));
       var wk = /^매주\s*(\d)\s*회/.exec(cyc);
-      if (wk && days.length !== +wk[1]) return R('반려', cyc + '인데 요일 ' + days.length + '개');
+      var badN = !!wk && days.length !== +wk[1];
+      S('1', '매주 N회이면 요일 수가 N개인지', (cyc || '주기 없음') + ' · 요일 ' + days.length + '개' + (days.length ? '(' + days.join(',') + ')' : ''), badN ? '반려' : (wk ? '통과' : '-'));
+      if (badN) return R('반려', cyc + '인데 요일 ' + days.length + '개');
       var oc = String(detailGet(it.detail, '기존주기') || '').trim();
       var od = aijDayList(detailGet(it.detail, '기존요일'));
-      if (oc && oc !== '-' && oc === cyc && od.join(',') === days.join(',')) return R('확인', '기존과 주기·요일 같음');
+      var same = !!oc && oc !== '-' && oc === cyc && od.join(',') === days.join(',');
+      S('2', '기존과 주기 · 요일이 같은지', '기존 ' + (oc || '-') + (od.length ? '(' + od.join(',') + ')' : '') + ' → 변경 ' + (cyc || '-') + (days.length ? '(' + days.join(',') + ')' : ''), same ? '사람 확인' : '통과');
+      if (same) return R('확인', '기존과 주기·요일 같음');
       return R('승인', '주기·요일 확인됨');
     }
 
     /* 배송일정 생성·변경·삭제 */
-    var dt = aijDates(it);
+    var dt = aijDates(it), kind = it.action.slice(4);
+    S('1', '날짜가 있는지', dt.all.length ? dt.all.map(aijMdW).join(', ') : '없음', dt.ok ? '통과' : '반려');
     if (!dt.ok) return R('반려', '날짜 없음');
     var first = dt.all.slice().sort()[0];
     var cut = subWorkdays(first, AIJ_CUT_WD) + ' ' + AIJ_CUT;
     var ts = String(it.ts || '').slice(0, 16);
-    if (ts && ts > cut) return R('반려', '발주 마감 지남 ' + aijMd(cut.slice(0, 10)) + ' ' + AIJ_CUT);
+    var late = !!ts && ts > cut;
+    S('2', '발주 마감 (가장 이른 날의 2영업일 전 ' + AIJ_CUT + ') 전에 접수됐는지', '접수 ' + aijTsS(ts) + ' · 마감 ' + aijTsS(cut), late ? '반려' : '통과');
+    if (late) return R('반려', '발주 마감 지남 ' + aijMd(cut.slice(0, 10)) + ' ' + AIJ_CUT);
     var off = dt.make.filter(function(x) { return !!offDayLabel(x); });
+    S('3', '생성 · 변경하려는 날짜가 휴무일(토 · 일 · 공휴일)인지', dt.make.length ? dt.make.map(aijMdW).join(', ') : (kind + ' 요청이라 해당 없음'), dt.make.length ? (off.length ? '반려' : '통과') : '-');
     if (off.length) return R('반려', '휴무일 ' + off.map(aijMd).join(', '));
-    if (ctx.prior) {
-      var dup = aijDup(it, dt, ctx.prior);
-      if (dup) return R('반려', '중복 · 앞 요청 ' + aijMd(dup));
-    }
+    var dup = ctx.prior ? aijDup(it, dt, ctx.prior) : '';
+    S('4', '같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기 · 완료)이 있는지', ctx.prior ? (dup ? '앞 요청 있음 ' + aijMd(dup) : '없음') : '확인하지 않음', ctx.prior ? (dup ? '반려' : '통과') : '-');
+    if (dup) return R('반려', '중복 · 앞 요청 ' + aijMd(dup));
     var ns = !ctx.sched && dt.need.length > 0;
-    if (ctx.sched && dt.need.length) {
-      var miss = dt.need.filter(function(x) { return !ctx.sched[x]; });
-      if (miss.length) return R('반려', '기존 배송일 없음 ' + miss.map(aijMd).join(', '));
-    }
-    if (it.action === '배송일정삭제' && dt.need.length >= AIJ_DEL_MANY) return R('확인', '삭제 ' + dt.need.length + '일 · 주기변경(계획일정없음) 안내 대상', ns);
+    var miss = (ctx.sched && dt.need.length) ? dt.need.filter(function(x) { return !ctx.sched[x]; }) : [];
+    S('5', '변경 · 삭제할 기존 배송일이 위펀오피스 일정에 있는지', !dt.need.length ? (kind + ' 요청이라 해당 없음') : (!ctx.sched ? '위펀오피스 일정 미확인' : (miss.length ? '일정에 없음 ' + miss.map(aijMdW).join(', ') : '일정에 있음 ' + dt.need.map(aijMdW).join(', '))), !dt.need.length || !ctx.sched ? '-' : (miss.length ? '반려' : '통과'));
+    if (miss.length) return R('반려', '기존 배송일 없음 ' + miss.map(aijMd).join(', '));
+    var many = it.action === '배송일정삭제' && dt.need.length >= AIJ_DEL_MANY;
+    S('6', '삭제할 날짜가 ' + AIJ_DEL_MANY + '일 이상인지', it.action === '배송일정삭제' ? ('삭제 ' + dt.need.length + '일') : (kind + ' 요청이라 해당 없음'), it.action === '배송일정삭제' ? (many ? '사람 확인' : '통과') : '-');
+    if (many) return R('확인', '삭제 ' + dt.need.length + '일 · 주기변경(계획일정없음) 안내 대상', ns);
     return R('승인', '마감 전 · 중복 없음', ns);
   }
   /* 중복 = 같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기·완료). 처리 이력 검증(10/15 이후)에 쓴 기준과 같다 */
@@ -4488,33 +4516,48 @@ document.getElementById('__wpSave').onclick = function() {
      「기존 코스 = 변경 코스」나 「같은 요청 다시 접수」만으로는 반려하지 않는다(이력에서 대부분 승인).
      ctx.row === undefined 이면 아직 위펀오피스를 조회하지 않은 것(ns) · null 이면 조회가 안 된 것(요청 내용만으로 판단) */
   function aijJudgeSyn(it, ctx) {
-    function R(v, why, ns) { return { v: v, why: why, ns: !!ns, x: {} }; }
+    var st = [];
+    function S(n, rule, val, res) { st.push([n, rule, val, res]); }
+    function R(v, why, ns) { return { v: v, why: why, ns: !!ns, x: {}, st: st }; }
     var row = ctx.row, d = it.detail;
     /* 거래처명 머리말이 (커피) · (선물) 이면 그 서비스의 거래처다 — 회사에 스낵 서비스가 따로 있어도 이 거래처는 물류 관리 대상이 아니다 */
     var pre = AIJ_SVC_NOT.exec(String(it.branchName || '')) || (row ? AIJ_SVC_NOT.exec(String(row.name || '')) : null);
+    S('1', '거래처명 머리말이 (커피) · (선물)인지', String(it.branchName || ''), pre ? '반려' : '통과');
     if (pre) return R('반려', '물류 관리 대상 아님 (' + pre[1] + ' 거래처)');
     if (row === undefined) return R('확인', '위펀오피스 조회 중', true);
     if (row) {
       var sv = aijSvcList(row.svc), ours = sv.filter(function(s) { return AIJ_SVC_OURS.test(s.t); });
-      if (sv.length && !ours.length) return R('반려', '물류 관리 대상 아님 (서비스: ' + sv.map(function(s) { return s.t; }).join(', ') + ')');
-      if (ours.length && !ours.some(function(s) { return AIJ_SVC_LIVE.test(s.s); })) return R('반려', '미사용 거래처 (' + ours.map(function(s) { return s.t + ' ' + s.s; }).join(', ') + ')');
+      var svTxt = sv.length ? sv.map(function(s) { return s.t + ' ' + s.s; }).join(', ') : '서비스 정보 없음';
+      var noOurs = sv.length > 0 && !ours.length;
+      var dead = ours.length > 0 && !ours.some(function(s) { return AIJ_SVC_LIVE.test(s.s); });
+      S('1', '스낵 · 조식 서비스가 있고 사용 중인지 (위펀오피스 서비스 정보)', svTxt, (noOurs || dead) ? '반려' : '통과');
+      if (noOurs) return R('반려', '물류 관리 대상 아님 (서비스: ' + sv.map(function(s) { return s.t; }).join(', ') + ')');
+      if (dead) return R('반려', '미사용 거래처 (' + ours.map(function(s) { return s.t + ' ' + s.s; }).join(', ') + ')');
+    } else {
+      S('1', '스낵 · 조식 서비스가 있고 사용 중인지 (위펀오피스 서비스 정보)', '위펀오피스 미확인', '-');
     }
     if (it.action === '담당자변경') {
       var form = String(detailGet(d, '배송형태') || '');
       var parcel = isParcel(it) || (!!row && (/택배/.test(row.course || '') || row.method === '택배'));
       var visit = !parcel && (/방문/.test(form) || courseKnown(it) || (!!row && (row.method === '방문' || !!row.course)));
+      var fTxt = '요청 내용 ' + (form || '칸 없음') + (row ? ' · 위펀오피스 ' + (row.method || '-') + ' / 코스 ' + (row.course || '-') : '');
+      S('2', '담당자변경은 택배 고객사만 진행 (방문 고객사는 위펀오피스에서 직접 수정)', fTxt, visit ? '반려' : (parcel ? '통과' : '사람 확인'));
       if (visit) return R('반려', '방문 고객사 · 위펀오피스에서 직접 수정');
       if (!parcel) return R('확인', '배송형태 미확인 (방문 · 택배 확인 필요)');
     }
     if (row && !ctx.past) {   /* 이미 처리된 건은 위펀오피스 값이 처리 뒤의 값이라 비교하지 않는다(미리 보기) */
-      var same = '';
-      if (it.action === '코스변경') { var nc = aijNz(detailGet(d, '변경코스')); if (nc && nc === aijNz(row.course)) same = '코스 ' + row.course; }
-      if (it.action === '거래처명변경') { var nn2 = aijNz(detailGet(d, '변경거래처명')); if (nn2 && nn2 === aijNz(row.name)) same = '거래처명 ' + row.name; }
+      var same = '', cmp = '';
+      if (it.action === '코스변경') { var nc = aijNz(detailGet(d, '변경코스')); cmp = '요청 ' + (detailGet(d, '변경코스') || '-') + ' · 위펀오피스 ' + (row.course || '-'); if (nc && nc === aijNz(row.course)) same = '코스 ' + row.course; }
+      if (it.action === '거래처명변경') { var nn2 = aijNz(detailGet(d, '변경거래처명')); cmp = '요청 ' + (detailGet(d, '변경거래처명') || '-') + ' · 위펀오피스 ' + (row.name || '-'); if (nn2 && nn2 === aijNz(row.name)) same = '거래처명 ' + row.name; }
       if (it.action === '주소변경') {
         var na = aijNz(detailGet(d, '변경주소')) + aijNz(detailGet(d, '변경상세주소')), oa = aijNz(row.addr);
+        cmp = '요청 ' + (detailGet(d, '변경주소') || '-') + ' ' + (detailGet(d, '변경상세주소') || '') + ' · 위펀오피스 ' + (row.addr || '-');
         if (na.length > 6 && oa && (oa === na || oa.indexOf(na) > -1)) same = '주소';
       }
+      S('3', '위펀오피스의 지금 값이 요청값과 같은지', cmp || '비교할 위펀오피스 값이 없는 작업', cmp ? (same ? '사람 확인' : '통과') : '-');
       if (same) return R('확인', '이미 반영된 것으로 보임 (위펀오피스 ' + same + ')');
+    } else {
+      S('3', '위펀오피스의 지금 값이 요청값과 같은지', row ? '이미 처리된 건이라 비교하지 않음' : '위펀오피스 미확인', '-');
     }
     return R('승인', row ? '서비스 · 지금 값 확인됨' : '요청 내용 확인됨');
   }
@@ -4544,17 +4587,24 @@ document.getElementById('__wpSave').onclick = function() {
     var k = (aijField(it.detail, '주소') + '|' + aijField(it.detail, '상세주소')).replace(/\s+/g, '');
     return k.length > 6 ? k : '';
   }
-  function aijNewFlags(it, priorNew) {
+  function aijNewFlags(it, priorNew, st) {
     var d = it.detail, f = [];
-    var b = Number(String(detailGet(d, '월예산') || '').replace(/[^0-9]/g, '')) || 0;
+    function S(rule, val, flag) { if (flag) f.push(flag); if (st) st.push(['-', rule, val, flag ? '확인 필요' : '통과']); }
+    var braw = String(detailGet(d, '월예산') || '').trim();
+    var b = Number(braw.replace(/[^0-9]/g, '')) || 0;
     var form = String(detailGet(d, '배송형태') || ''), cyc = String(detailGet(d, '요청주기') || '');
-    if (!b) f.push('월예산 없음');
-    var p = aijNewPer(cyc);
-    if (b && p && (b / p) < (form.indexOf('택배') > -1 ? AIJ_NEW_MIN.parcel : AIJ_NEW_MIN.visit)) f.push('1회 예산 기준 미달');
-    if (cyc && cyc.indexOf('수기') < 0 && cyc.indexOf('매일') < 0 && cyc.indexOf('계획일정없음') < 0 && !String(detailGet(d, '정기배송요일') || '').trim()) f.push('요일 없음');
+    S('월예산이 적혀 있는지', braw || '비어 있음', b ? '' : '월예산 없음');
+    var p = aijNewPer(cyc), min = form.indexOf('택배') > -1 ? AIJ_NEW_MIN.parcel : AIJ_NEW_MIN.visit;
+    if (b && p) S('1회 예산(월예산 ÷ 한 달 배송 횟수)이 기준 이상인지', b.toLocaleString() + '원 ÷ ' + p + '회 = ' + Math.round(b / p).toLocaleString() + '원 · 기준 ' + min.toLocaleString() + '원(' + (form.indexOf('택배') > -1 ? '택배' : '택배 외') + ')', (b / p) < min ? '1회 예산 기준 미달' : '');
+    else if (st) st.push(['-', '1회 예산(월예산 ÷ 한 달 배송 횟수)이 기준 이상인지', !b ? '월예산이 없어 계산하지 않음' : ('주기 ' + (cyc || '없음') + ' · 계산 대상 아님'), '-']);
+    var days = String(detailGet(d, '정기배송요일') || '').trim();
+    var needDay = !!cyc && cyc.indexOf('수기') < 0 && cyc.indexOf('매일') < 0 && cyc.indexOf('계획일정없음') < 0;
+    if (needDay) S('주기가 있으면 배송요일이 적혀 있는지', '주기 ' + cyc + ' · 요일 ' + (days || '비어 있음'), days ? '' : '요일 없음');
+    else if (st) st.push(['-', '주기가 있으면 배송요일이 적혀 있는지', '주기 ' + (cyc || '없음') + ' · 요일이 필요 없는 주기', '-']);
     var fd = String(detailGet(d, '첫배송희망일') || '').slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(fd) && String(it.ts || '').slice(0, 16) > subWorkdays(fd, AIJ_CUT_WD) + ' ' + AIJ_CUT) f.push('첫배송희망일 마감 지남');
-    var ak = aijNewAddrKey(it);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fd)) { var cut = subWorkdays(fd, AIJ_CUT_WD) + ' ' + AIJ_CUT; S('첫배송희망일의 2영업일 전 ' + AIJ_CUT + ' 전에 접수됐는지', '첫배송희망일 ' + aijMdW(fd) + ' · 접수 ' + aijTsS(it.ts) + ' · 마감 ' + aijTsS(cut), String(it.ts || '').slice(0, 16) > cut ? '첫배송희망일 마감 지남' : ''); }
+    else if (st) st.push(['-', '첫배송희망일의 2영업일 전 ' + AIJ_CUT + ' 전에 접수됐는지', '첫배송희망일 없음', '-']);
+    var ak = aijNewAddrKey(it), dupNew = false;
     if (ak && priorNew) {
       for (var i = 0; i < priorNew.length; i++) {
         var q = priorNew[i];
@@ -4562,15 +4612,16 @@ document.getElementById('__wpSave').onclick = function() {
         if (q.status !== '대기' && q.status !== '완료') continue;
         var qt = String(q.ts || ''), mt = String(it.ts || '');
         if (qt > mt || (qt === mt && String(q.id) >= String(it.id))) continue;   /* 같은 분에 들어온 건은 요청 id 순서로 앞뒤를 가린다 */
-        if (aijNewAddrKey(q) === ak) { f.push('같은 주소의 기존 요청 있음'); break; }
+        if (aijNewAddrKey(q) === ak) { dupNew = true; break; }
       }
     }
+    S('같은 주소로 먼저 들어온 신규코드발급 요청(대기 · 완료)이 있는지', !ak ? '주소 없음' : (priorNew ? (dupNew ? '있음' : '없음 (최근 ' + AIJ_NEW_DAYS + '일)') : '확인하지 않음'), dupNew ? '같은 주소의 기존 요청 있음' : '');
     return f;
   }
   function aijJudgeNew(it, ctx) {
-    if (ctx.priorNew === undefined) return { v: '항목', why: '확인 중', ns: false, x: { flags: [] }, wait: 1 };
-    var f = aijNewFlags(it, ctx.priorNew);
-    return { v: '항목', why: f.length ? f.join(' · ') : '확인 필요 항목 없음', ns: false, x: { flags: f } };
+    var st = [];
+    var f = aijNewFlags(it, ctx.priorNew || null, st);
+    return { v: '항목', why: f.length ? f.join(' · ') : '확인 필요 항목 없음', ns: false, x: { flags: f }, st: st };
   }
   /* 반려 사유(자유 문장)를 항목으로 가른다 — 처리 이력 분석에 쓴 분류와 같다 */
   function aijNewRejCat(n) {
@@ -4653,7 +4704,44 @@ document.getElementById('__wpSave').onclick = function() {
     var c = j.v === '승인' ? ['#0a7d47', '승인'] : j.v === '반려' ? ['#c0392b', '반려'] : j.v === '항목' ? (fl.length ? ['#b45309', '확인 필요 ' + fl.length + '개'] : ['#0a7d47', '확인 필요 항목 없음']) : j.v === '답변' ? ['#1f4e78', '조회 답변'] : ['#475569', '사람 확인'];
     var why = (j.v === '항목' && !fl.length) ? '' : j.why;
     return '<div style="line-height:1.45;font-size:12.5px;word-break:keep-all;white-space:normal"><div style="white-space:nowrap"><span style="color:#64748b">판단 : </span><b style="color:' + c[0] + '">' + c[1] + '</b></div>' +
-      (why ? '<div style="color:#334155"><span style="color:#64748b">사유 : </span>' + esc(why) + '</div>' : '') + '</div>';
+      (why ? '<div style="color:#334155"><span style="color:#64748b">사유 : </span>' + esc(why) + '</div>' : '') +
+      ((j.st && j.st.length) ? '<div style="color:#2563EB;font-size:11.5px;margin-top:1px">판단 과정 ▾</div>' : '') + '</div>';
+  }
+  /* AI 판단 칸을 누르면 그 줄 바로 아래에 판단 과정(순서 · 기준 · 이 건의 값 · 결과)을 펼친다. 다시 누르면 접는다 */
+  function aijStepsHtml(j) {
+    var col = { '통과': '#0a7d47', '승인': '#0a7d47', '반려': '#c0392b', '사람 확인': '#475569', '확인 필요': '#b45309', '-': '#94a3b8' };
+    var fl = (j.x && j.x.flags) || [];
+    var fin = j.v === '승인' ? '승인' : j.v === '반려' ? '반려' : j.v === '항목' ? (fl.length ? '확인 필요 ' + fl.length + '개' : '확인 필요 항목 없음') : '사람 확인';
+    var finC = j.v === '승인' || (j.v === '항목' && !fl.length) ? '#0a7d47' : j.v === '반려' ? '#c0392b' : j.v === '항목' ? '#b45309' : '#475569';
+    var td = 'padding:5px 10px;border-bottom:1px solid #E2E8F0;font-size:12.5px;line-height:1.45;';
+    var h = '<table style="border-collapse:collapse;width:100%;max-width:1100px;background:#fff;border:1px solid #E2E8F0;border-radius:6px"><thead><tr>' +
+      ['순서', '기준', '이 건의 값', '결과'].map(function(c, i) { return '<th style="' + td + 'text-align:center;white-space:nowrap;background:#EEF2F6;color:#334155;font-weight:700' + (i === 0 ? ';width:54px' : i === 3 ? ';width:96px' : '') + '">' + c + '</th>'; }).join('') + '</tr></thead><tbody>';
+    j.st.forEach(function(r) {
+      var hit = r[3] === '반려' || r[3] === '사람 확인' || r[3] === '확인 필요' || r[3] === '승인';
+      h += '<tr' + (hit ? ' style="background:#FFFBEB"' : '') + '><td style="' + td + 'text-align:center;color:#64748b">' + esc(r[0]) + '</td><td style="' + td + 'word-break:keep-all;white-space:normal">' + esc(r[1]) + '</td><td style="' + td + 'word-break:keep-all;white-space:normal;color:#0F172A">' + esc(r[2]) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:700;color:' + (col[r[3]] || '#334155') + '">' + esc(r[3]) + '</td></tr>';
+    });
+    h += '<tr><td style="' + td + 'text-align:center;font-weight:800;border-bottom:0">판단</td><td colspan="2" style="' + td + 'border-bottom:0;word-break:keep-all;white-space:normal;color:#334155">' + esc(j.v === '항목' && !fl.length ? '' : j.why) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:800;border-bottom:0;color:' + finC + '">' + esc(fin) + '</td></tr>';
+    return h + '</tbody></table>';
+  }
+  function aijBindDetail(sp, id) {
+    var j = AIJ_SHOWN[id];
+    if (!sp || !j || !j.st || !j.st.length) return;
+    sp.style.cursor = 'pointer';
+    sp.title = '누르면 판단 과정을 봅니다';
+    sp.onclick = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var tr = sp.parentNode;
+      while (tr && tr.tagName !== 'TR') tr = tr.parentNode;
+      if (!tr) return;
+      var nx = tr.nextSibling;
+      if (nx && nx.className === '__wpAijD') { nx.parentNode.removeChild(nx); return; }
+      var cur = AIJ_SHOWN[id];
+      if (!cur || !cur.st) return;
+      var d = document.createElement('tr');
+      d.className = '__wpAijD';
+      d.innerHTML = '<td colspan="' + tr.children.length + '" style="background:#F8FAFC;padding:10px 16px 12px;border-bottom:1px solid #E2E8F0">' + aijStepsHtml(cur) + '</td>';
+      tr.parentNode.insertBefore(d, tr.nextSibling);
+    };
   }
   function aijSlot(it) {
     return '<div class="__wpAij" data-id="' + esc(it.id) + '"><div style="font-size:11px;color:#CBD5E1">판단 중…</div></div>';
@@ -4672,7 +4760,7 @@ document.getElementById('__wpSave').onclick = function() {
     function paint(it, j) {
       AIJ_SHOWN[it.id] = j;
       var sp = box.querySelector('.__wpAij[data-id="' + it.id + '"]');
-      if (sp) sp.innerHTML = aijBadgeHtml(j);
+      if (sp) { sp.innerHTML = aijBadgeHtml(j); aijBindDetail(sp, it.id); }
     }
     var needPrior = q.some(function(it) { return AIJ_SCHED[it.action]; });
     var needNew = q.some(function(it) { return it.action === AIJ_NEW; });
