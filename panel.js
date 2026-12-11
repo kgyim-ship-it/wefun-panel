@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261211-1330';
+  var PANEL_BUILD = '20261211-1335';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4347,7 +4347,7 @@ document.getElementById('__wpSave').onclick = function() {
     var added = aijSegs(aijNewMemo(d)).filter(function(x) { return !old[aijSegKey(x)]; });
     var cls = added.map(aijSegClass);
     var onceSeg = aijSegs(aijOnceText(d)), once = onceSeg.map(aijSegClass);
-    function pick(arr, src, c) { var o = []; arr.forEach(function(x, i) { if (c.indexOf(x) > -1) o.push(src[i]); }); return o; }
+    function pick(arr, src, c) { var o = []; arr.forEach(function(x, i) { if (x && c.indexOf(x) > -1) o.push(src[i]); }); return o; }
     function out(v, why, k) { return { v: v, why: why, k: k, added: added, P: pick(cls, added, 'P'), X: pick(cls, added, 'X'), L: pick(cls, added, 'L'), O: pick(once, onceSeg, 'PX') }; }
     if (cls.indexOf('P') > -1) return out('확인', '시간 지정 배송 요청으로 보임', 'P');
     if (once.indexOf('P') > -1 || once.indexOf('X') > -1) return out('확인', '1회성 요청에 시간 지정 · 배차 담당자 확인', 'O');
