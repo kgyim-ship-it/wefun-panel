@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261211-1349';
+  var PANEL_BUILD = '20261214-1937';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -4252,7 +4252,7 @@ document.getElementById('__wpSave').onclick = function() {
      - 판단은 접수 시각 기준이다(승인 시각 아님).
      - 대조 기록은 서버 aij_logs 표에 요청 1건당 1줄. 처음 처리한 때(승인·수정승인·반려·예약 승인) 화면에 보이던 판단을 그대로 남긴다.
      - 기준을 고치면 AIJ_RULE_VER 를 올린다. 기록에 같이 남아 기준별 일치율을 나눠 볼 수 있다. */
-  var AIJ_RULE_VER = '4';   /* 2 = 배송메모 기준 D (시간 제한 안내는 승인, 그 밖의 새 시간 표현은 사람 확인) · 3 = 몇 시 이후 요청(하한만)은 시간 제한 안내로 승인 · 4 = 시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC 추가 */
+  var AIJ_RULE_VER = '5';   /* 5 = 조식 건도 같은 기준으로 판단(사유 끝에 조식팀 전달) · 2 = 배송메모 기준 D (시간 제한 안내는 승인, 그 밖의 새 시간 표현은 사람 확인) · 3 = 몇 시 이후 요청(하한만)은 시간 제한 안내로 승인 · 4 = 시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC 추가 */
   var AIJ_ACTS = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1, '배송주기변경': 1, '배송메모': 1 };
   var AIJ_SCHED = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1 };
   var AIJ_ORDER = ['배송일정생성', '배송일정변경', '배송일정삭제', '배송주기변경', '배송메모'];
@@ -4356,6 +4356,7 @@ document.getElementById('__wpSave').onclick = function() {
     return out('승인', '새 시간 표현 없음', 'N');
   }
   /* 판단 과정에 보여 줄 값 다듬기 */
+  var AIJ_JO_TAIL = ' · 조식팀 전달';
   function aijMdW(ymd) { var p = String(ymd || '').split('-'); if (p.length < 3) return String(ymd || ''); return aijMd(ymd) + '(' + '일월화수목금토'.charAt(new Date(+p[0], +p[1] - 1, +p[2]).getDay()) + ')'; }
   function aijTsS(ts) { return String(ts || '').slice(5, 16).replace('-', '/'); }
   function aijQ(arr) { return arr.length ? arr.slice(0, 3).map(function(x) { x = String(x); return '「' + (x.length > 46 ? x.slice(0, 46) + '…' : x) + '」'; }).join(' ') + (arr.length > 3 ? ' 외 ' + (arr.length - 3) + '개' : '') : '없음'; }
@@ -4371,10 +4372,10 @@ document.getElementById('__wpSave').onclick = function() {
     if (!AIJ_ACTS[it.action]) return null;
     var st = [];
     function S(n, rule, val, res) { st.push([n, rule, val, res]); }
-    function R(v, why, ns) { return { v: v, why: why, ns: !!ns, st: st }; }
+    /* 조식 건(거래처명에 「조식」)도 같은 기준으로 판단한다. 승인하면 위펀오피스 반영 없이 조식팀으로 넘어가므로 사유 끝에 「조식팀 전달」만 붙인다 */
     var jo = /조식/.test(String(it.branchName || ''));
-    S('공통', '거래처명에 「조식」이 있는지', String(it.branchName || ''), jo ? '사람 확인' : '통과');
-    if (jo) return R('확인', '조식 건 · 조식팀 전달 대상');
+    function R(v, why, ns) { return { v: v, why: why + (jo ? AIJ_JO_TAIL : ''), ns: !!ns, st: st }; }
+    S('공통', '조식 건인지 (승인하면 위펀오피스 반영 없이 조식팀으로 전달)', String(it.branchName || ''), jo ? '조식팀 전달' : '-');
 
     if (it.action === '배송메모') {
       var md = aijMemoD(it.detail);
@@ -4422,9 +4423,9 @@ document.getElementById('__wpSave').onclick = function() {
     var dup = ctx.prior ? aijDup(it, dt, ctx.prior) : '';
     S('4', '같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기 · 완료)이 있는지', ctx.prior ? (dup ? '앞 요청 있음 ' + aijMd(dup) : '없음') : '확인하지 않음', ctx.prior ? (dup ? '반려' : '통과') : '-');
     if (dup) return R('반려', '중복 · 앞 요청 ' + aijMd(dup));
-    var ns = !ctx.sched && dt.need.length > 0;
-    var miss = (ctx.sched && dt.need.length) ? dt.need.filter(function(x) { return !ctx.sched[x]; }) : [];
-    S('5', '변경 · 삭제할 기존 배송일이 위펀오피스 일정에 있는지', !dt.need.length ? (kind + ' 요청이라 해당 없음') : (!ctx.sched ? '위펀오피스 일정 미확인' : (miss.length ? '일정에 없음 ' + miss.map(aijMdW).join(', ') : '일정에 있음 ' + dt.need.map(aijMdW).join(', '))), !dt.need.length || !ctx.sched ? '-' : (miss.length ? '반려' : '통과'));
+    var ns = !jo && !ctx.sched && dt.need.length > 0;
+    var miss = (!jo && ctx.sched && dt.need.length) ? dt.need.filter(function(x) { return !ctx.sched[x]; }) : [];
+    S('5', '변경 · 삭제할 기존 배송일이 위펀오피스 일정에 있는지', !dt.need.length ? (kind + ' 요청이라 해당 없음') : (jo ? '조식 건이라 확인하지 않음 (조식 일정은 위펀오피스에 반영하지 않음)' : (!ctx.sched ? '위펀오피스 일정 미확인' : (miss.length ? '일정에 없음 ' + miss.map(aijMdW).join(', ') : '일정에 있음 ' + dt.need.map(aijMdW).join(', ')))), !dt.need.length || jo || !ctx.sched ? '-' : (miss.length ? '반려' : '통과'));
     if (miss.length) return R('반려', '기존 배송일 없음 ' + miss.map(aijMd).join(', '));
     var many = it.action === '배송일정삭제' && dt.need.length >= AIJ_DEL_MANY;
     S('6', '삭제할 날짜가 ' + AIJ_DEL_MANY + '일 이상인지', it.action === '배송일정삭제' ? ('삭제 ' + dt.need.length + '일') : (kind + ' 요청이라 해당 없음'), it.action === '배송일정삭제' ? (many ? '사람 확인' : '통과') : '-');
@@ -4451,7 +4452,7 @@ document.getElementById('__wpSave').onclick = function() {
     if (!j) return null;
     j.x = j.x || {};
     j.x.rule = AIJ_RULE_VER;
-    if (it.action === '배송메모') { var mv = aijMemoVar(it.detail), jo = /조식/.test(String(it.branchName || '')); var md = aijMemoD(it.detail); j.x.memo = { A: jo ? '확인' : mv.A, B: jo ? '확인' : mv.B, C: jo ? '확인' : mv.C, D: jo ? '확인' : md.v }; j.x.memoD = md.k; }
+    if (it.action === '배송메모') { var mv = aijMemoVar(it.detail); var md = aijMemoD(it.detail); j.x.memo = { A: mv.A, B: mv.B, C: mv.C, D: md.v }; j.x.memoD = md.k; }
     return j;
   }
 
@@ -4589,7 +4590,7 @@ document.getElementById('__wpSave').onclick = function() {
   }
   function aijNewFlags(it, priorNew, st) {
     var d = it.detail, f = [];
-    function S(rule, val, flag) { if (flag) f.push(flag); if (st) st.push(['-', rule, val, flag ? '확인 필요' : '통과']); }
+    function S(rule, val, flag) { if (flag) f.push(flag); if (st) st.push(['-', rule, val, flag ? '사람 확인' : '통과']); }
     var braw = String(detailGet(d, '월예산') || '').trim();
     var b = Number(braw.replace(/[^0-9]/g, '')) || 0;
     var form = String(detailGet(d, '배송형태') || ''), cyc = String(detailGet(d, '요청주기') || '');
@@ -4699,10 +4700,15 @@ document.getElementById('__wpSave').onclick = function() {
       });
     }).catch(function() { return null; }).then(function(v) { AIJ_SCH[key] = { t: Date.now(), v: v }; return v; });
   }
+  /* 신규코드발급 화면 문구 — 기록(flags)에는 앞쪽 이름이 그대로 남고, 화면에는 뒤쪽 문구로 보여 준다 */
+  var AIJ_NEW_TXT = { '월예산 없음': '월예산이 비어 있음', '1회 예산 기준 미달': '1회 예산이 기준보다 적음', '요일 없음': '배송요일이 비어 있음', '첫배송희망일 마감 지남': '첫배송희망일 기준 발주 마감이 지남', '같은 주소의 기존 요청 있음': '같은 주소로 먼저 들어온 신규코드 요청이 있음' };
+  var AIJ_NEW_OK = '예산 · 요일 · 첫배송희망일 · 주소 확인됨';
+  function aijNewTxt(f) { return AIJ_NEW_TXT[f] || f; }
+  function aijNewWhy(fl) { return fl.length ? fl.map(aijNewTxt).join(' · ') : AIJ_NEW_OK; }
   function aijBadgeHtml(j) {
     var fl = (j.x && j.x.flags) || [];
-    var c = j.v === '승인' ? ['#0a7d47', '승인'] : j.v === '반려' ? ['#c0392b', '반려'] : j.v === '항목' ? (fl.length ? ['#b45309', '확인 필요 ' + fl.length + '개'] : ['#0a7d47', '확인 필요 항목 없음']) : j.v === '답변' ? ['#1f4e78', '조회 답변'] : ['#475569', '사람 확인'];
-    var why = (j.v === '항목' && !fl.length) ? '' : j.why;
+    var c = j.v === '승인' ? ['#0a7d47', '승인'] : j.v === '반려' ? ['#c0392b', '반려'] : j.v === '항목' ? (fl.length ? ['#475569', '사람 확인'] : ['#0a7d47', '이상 없음']) : j.v === '답변' ? ['#1f4e78', '조회 답변'] : ['#475569', '사람 확인'];
+    var why = j.v === '항목' ? aijNewWhy(fl) : j.why;
     return '<div style="line-height:1.45;font-size:12.5px;word-break:keep-all;white-space:normal"><div style="white-space:nowrap"><span style="color:#64748b">판단 : </span><b style="color:' + c[0] + '">' + c[1] + '</b></div>' +
       (why ? '<div style="color:#334155"><span style="color:#64748b">사유 : </span>' + esc(why) + '</div>' : '') +
       ((j.st && j.st.length) ? '<div style="color:#2563EB;font-size:11.5px;margin-top:1px">판단 과정 ▾</div>' : '') + '</div>';
@@ -4711,8 +4717,8 @@ document.getElementById('__wpSave').onclick = function() {
   function aijStepsHtml(j) {
     var col = { '통과': '#0a7d47', '승인': '#0a7d47', '반려': '#c0392b', '사람 확인': '#475569', '확인 필요': '#b45309', '-': '#94a3b8' };
     var fl = (j.x && j.x.flags) || [];
-    var fin = j.v === '승인' ? '승인' : j.v === '반려' ? '반려' : j.v === '항목' ? (fl.length ? '확인 필요 ' + fl.length + '개' : '확인 필요 항목 없음') : '사람 확인';
-    var finC = j.v === '승인' || (j.v === '항목' && !fl.length) ? '#0a7d47' : j.v === '반려' ? '#c0392b' : j.v === '항목' ? '#b45309' : '#475569';
+    var fin = j.v === '승인' ? '승인' : j.v === '반려' ? '반려' : j.v === '항목' ? (fl.length ? '사람 확인' : '이상 없음') : '사람 확인';
+    var finC = j.v === '승인' || (j.v === '항목' && !fl.length) ? '#0a7d47' : j.v === '반려' ? '#c0392b' : '#475569';
     var td = 'padding:5px 10px;border-bottom:1px solid #E2E8F0;font-size:12.5px;line-height:1.45;';
     var h = '<table style="border-collapse:collapse;width:100%;max-width:1100px;background:#fff;border:1px solid #E2E8F0;border-radius:6px"><thead><tr>' +
       ['순서', '기준', '이 건의 값', '결과'].map(function(c, i) { return '<th style="' + td + 'text-align:center;white-space:nowrap;background:#EEF2F6;color:#334155;font-weight:700' + (i === 0 ? ';width:54px' : i === 3 ? ';width:96px' : '') + '">' + c + '</th>'; }).join('') + '</tr></thead><tbody>';
@@ -4720,7 +4726,7 @@ document.getElementById('__wpSave').onclick = function() {
       var hit = r[3] === '반려' || r[3] === '사람 확인' || r[3] === '확인 필요' || r[3] === '승인';
       h += '<tr' + (hit ? ' style="background:#FFFBEB"' : '') + '><td style="' + td + 'text-align:center;color:#64748b">' + esc(r[0]) + '</td><td style="' + td + 'word-break:keep-all;white-space:normal">' + esc(r[1]) + '</td><td style="' + td + 'word-break:keep-all;white-space:normal;color:#0F172A">' + esc(r[2]) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:700;color:' + (col[r[3]] || '#334155') + '">' + esc(r[3]) + '</td></tr>';
     });
-    h += '<tr><td style="' + td + 'text-align:center;font-weight:800;border-bottom:0">판단</td><td colspan="2" style="' + td + 'border-bottom:0;word-break:keep-all;white-space:normal;color:#334155">' + esc(j.v === '항목' && !fl.length ? '' : j.why) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:800;border-bottom:0;color:' + finC + '">' + esc(fin) + '</td></tr>';
+    h += '<tr><td style="' + td + 'text-align:center;font-weight:800;border-bottom:0">판단</td><td colspan="2" style="' + td + 'border-bottom:0;word-break:keep-all;white-space:normal;color:#334155">' + esc(j.v === '항목' ? aijNewWhy(fl) : j.why) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:800;border-bottom:0;color:' + finC + '">' + esc(fin) + '</td></tr>';
     return h + '</tbody></table>';
   }
   function aijBindDetail(sp, id) {
@@ -4838,7 +4844,7 @@ document.getElementById('__wpSave').onclick = function() {
   function aijPct(a, b) { return b ? (Math.round(a / b * 1000) / 10) + '%' : '-'; }
   function aijX(r) { try { return JSON.parse(r.extra || '{}') || {}; } catch (e) { return {}; } }
   function aijActLabel(r) { return r.act === '승인' ? (+r.fixed ? '수정승인' : '승인') : r.act; }
-  function aijAiLabel(v) { return v === '확인' ? '사람 확인' : (v === '항목' ? '확인 필요 항목' : (v === '답변' ? '조회 답변' : (v === '기록' ? '-' : 'AI ' + v))); }
+  function aijAiLabel(v) { return v === '확인' ? '사람 확인' : (v === '항목' ? '사람 확인 항목' : (v === '답변' ? '조회 답변' : (v === '기록' ? '-' : 'AI ' + v))); }
   function aijIsHit(r) { return (r.ai === '승인') === (r.act === '승인'); }
   function aijJudged(r) { return r.ai === '승인' || r.ai === '반려'; }
   function aijGrpRows(rows, grp) { return rows.filter(function(r) { return aijGrpOf(r.action) === grp; }); }
@@ -4857,7 +4863,7 @@ document.getElementById('__wpSave').onclick = function() {
     out.forEach(function(o) { t.n += o.n; t.judged += o.judged; t.hit += o.hit; t.human += o.human; t.fixed += o.fixed; });
     return { rows: out, total: t };
   }
-  function aijWhyKey(w) { return String(w || '').replace(/\s*\((오피스 일정|위펀오피스) 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').replace(/\(서비스: [^)]*\)/, '(스낵 · 조식 서비스 없음)').replace(/미사용 거래처 \([^)]*\)/, '미사용 거래처').replace(/이미 반영된 것으로 보임 \(위펀오피스 (코스|거래처명|주소).*$/, '이미 반영된 것으로 보임 (위펀오피스 $1)').trim(); }
+  function aijWhyKey(w) { return String(w || '').replace(/ · 조식팀 전달/, '').replace(/\s*\((오피스 일정|위펀오피스) 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').replace(/\(서비스: [^)]*\)/, '(스낵 · 조식 서비스 없음)').replace(/미사용 거래처 \([^)]*\)/, '미사용 거래처').replace(/이미 반영된 것으로 보임 \(위펀오피스 (코스|거래처명|주소).*$/, '이미 반영된 것으로 보임 (위펀오피스 $1)').trim(); }
   function aijMemoOf(r) { var x = aijX(r), m = []; if (x.lockedAtDecide) m.push('처리 시점에 발주 마감 지남'); if (x.booking) m.push('예약 승인'); if (x.noSched) m.push('오피스 일정 미확인'); if (x.noOffice) m.push('위펀오피스 미확인'); return m.join(' · '); }
   function aijDaySort(a, b) { return String(b.k).localeCompare(String(a.k)); }
   /* 승인 · 반려를 판단하는 구분(배송요청 5종 · 시너지 변경 5종) */
@@ -4911,21 +4917,21 @@ document.getElementById('__wpSave').onclick = function() {
     var tot = { k: '합계', n: 0, fl: 0, ap: 0, rj: 0, same: 0 };
     dk.forEach(function(k) { var o = dm[k]; tot.n += o.n; tot.fl += o.fl; tot.ap += o.ap; tot.rj += o.rj; tot.same += o.same; });
     function line(o) { return [o.k, o.n, o.fl, o.ap, o.rj, o.same]; }
-    T.day = { title: '일자별', head: ['처리일', '대상 건수', '확인 필요 표시 건수', '실제 승인', '실제 반려', '반려 사유가 표시 항목과 같은 건수'], rows: dk.map(function(k) { return line(dm[k]); }).concat(dk.length ? [line(tot)] : []) };
+    T.day = { title: '일자별', head: ['처리일', '대상 건수', '사람 확인 표시 건수', '실제 승인', '실제 반려', '반려 사유가 표시 항목과 같은 건수'], rows: dk.map(function(k) { return line(dm[k]); }).concat(dk.length ? [line(tot)] : []) };
     var fm = {}, fo = [];
     rows.forEach(function(r) {
       var f = flagsOf(r);
-      (f.length ? f : ['확인 필요 항목 없음']).forEach(function(k) {
+      (f.length ? f.map(aijNewTxt) : ['이상 없음']).forEach(function(k) {
         if (!fm[k]) { fm[k] = { k: k, n: 0, ap: 0, rj: 0 }; fo.push(k); }
         fm[k].n++;
         if (r.act === '승인') fm[k].ap++; else fm[k].rj++;
       });
     });
     fo.sort(function(a, b) { return fm[b].n - fm[a].n; });
-    T.flag = { title: '확인 필요 항목별', head: ['확인 필요 항목', '표시 건수', '실제 승인', '실제 반려'], rows: fo.map(function(k) { var o = fm[k]; return [o.k, o.n, o.ap, o.rj]; }) };
+    T.flag = { title: '사람 확인 항목별', head: ['사람 확인 항목', '표시 건수', '실제 승인', '실제 반려'], rows: fo.map(function(k) { var o = fm[k]; return [o.k, o.n, o.ap, o.rj]; }) };
     var rj = rows.filter(function(r) { return r.act !== '승인'; });
-    T.rej = { title: '반려 건', head: ['처리 시각', '요청 id', '점포코드', '거래처', '표시한 확인 필요 항목', '반려 사유', '반려 사유 분류', '표시 항목과 같은지', '처리자'], rows: rj.map(function(r) { var x = aijX(r); return [String(r.ts).slice(5), r.id, r.code || '-', r.branch, (x.flags || []).join(' · ') || '없음', r.note || '', x.rejCat || '', x.flagHit ? '같음' : '다름', r.admin || '']; }) };
-    T.all = { title: '전체 기록', head: ['처리 시각', '접수 시각', '요청 id', '점포코드', '거래처', '표시한 확인 필요 항목', '실제 처리', '처리 메모(반려 사유)', '처리자', '기준 번호'], rows: rows.map(function(r) { var x = aijX(r); return [r.ts, x.reqTs || '', r.id, r.code || '-', r.branch, (x.flags || []).join(' · ') || '없음', aijActLabel(r), r.note || '', r.admin || '', x.rule || '']; }) };
+    T.rej = { title: '반려 건', head: ['처리 시각', '요청 id', '점포코드', '거래처', '표시한 사람 확인 항목', '반려 사유', '반려 사유 분류', '표시 항목과 같은지', '처리자'], rows: rj.map(function(r) { var x = aijX(r); return [String(r.ts).slice(5), r.id, r.code || '-', r.branch, (x.flags || []).map(aijNewTxt).join(' · ') || '이상 없음', r.note || '', x.rejCat || '', x.flagHit ? '같음' : '다름', r.admin || '']; }) };
+    T.all = { title: '전체 기록', head: ['처리 시각', '접수 시각', '요청 id', '점포코드', '거래처', '표시한 사람 확인 항목', '실제 처리', '처리 메모(반려 사유)', '처리자', '기준 번호'], rows: rows.map(function(r) { var x = aijX(r); return [r.ts, x.reqTs || '', r.id, r.code || '-', r.branch, (x.flags || []).map(aijNewTxt).join(' · ') || '이상 없음', aijActLabel(r), r.note || '', r.admin || '', x.rule || '']; }) };
     T._order = ['day', 'flag', 'rej', 'all'];
     return T;
   }
@@ -5012,7 +5018,7 @@ document.getElementById('__wpSave').onclick = function() {
     if (AIJ_GRP === 'newc') {
       body.innerHTML =
         aijSec('일자별 처리', '신규코드발급은 승인이 곧 코스 배정이라 승인·반려를 판단하지 않고, 확인이 필요한 항목만 표시합니다. 담당자가 반려했을 때 반려 사유가 표시한 항목과 같은지 기록합니다.', aijTableHtml(T.day, null, none)) +
-        aijSec('확인 필요 항목별 실제 처리', '항목이 표시된 건이 실제로 승인됐는지 반려됐는지 보여 줍니다. 한 건에 항목이 여러 개면 항목마다 셉니다.', aijTableHtml(T.flag, [0])) +
+        aijSec('사람 확인 항목별 실제 처리', '항목이 표시된 건이 실제로 승인됐는지 반려됐는지 보여 줍니다. 한 건에 항목이 여러 개면 항목마다 셉니다.', aijTableHtml(T.flag, [0])) +
         aijSec('반려 건', '', aijTableHtml(T.rej, [3, 4, 5], '반려 건이 없습니다.'));
     } else if (AIJ_GRP === 'dt') {
       body.innerHTML =
@@ -5111,7 +5117,8 @@ document.getElementById('__wpSave').onclick = function() {
     { ver: '1', day: '2026-12-10', act: '배송요청 5종', what: '최초 기준입니다. 배송일정은 날짜 없음 · 발주 마감(2영업일 전 14시) · 휴무일 · 중복 · 기존 배송일 없음을 반려로, 삭제 4일 이상을 사람 확인으로 봅니다. 배송주기변경은 요일 수가 다르면 반려, 기존과 같으면 사람 확인입니다. 배송메모는 새 시각이 들어가면 사람 확인입니다. 조식 건은 모두 사람 확인입니다.', basis: '10/15 이후 처리 이력 796건', before: '-', after: '배송일정 317건 중 296건 일치(93.4%) · 배송주기변경 206건 중 204건 일치(99.0%) · 배송메모 165건 중 160건 일치(97.0%)' },
     { ver: '2', day: '2026-12-10', act: '배송메모', what: '새로 들어간 문장만 판단합니다. 시간 제한 안내(몇 시 이전 금지 · 몇 시 이후 불가 · 점심시간 미진행 · 근무시간 안내)는 승인입니다. 시간 지정 배송 요청으로 보이는 문장, 구분이 안 되는 시간 표현, 1회성 요청의 시간 지정은 사람 확인입니다.', basis: '물류팀 기준(근무시간 안의 시간 제한 안내는 가능, 시간 지정 배송은 불가) · 10/15 이후 배송메모 239건', before: 'AI 승인 165건 중 160건 일치(97.0%) · 승인으로 판단된 실제 반려 5건', after: 'AI 승인 150건 중 147건 일치(98.0%) · 승인으로 판단된 실제 반려 3건 · 사람 확인 89건' },
     { ver: '3', day: '2026-12-10', act: '배송메모', what: '「몇 시 이후 · 몇 시부터 방문/배송 요청」처럼 하한만 있는 문장은 「그 전 방문 금지」와 같은 뜻이라 시간 제한 안내로 보고 승인합니다. 범위(~ · 사이), 상한(이전 · 까지), 오전 · 오후 지정, 시간 고정 요청은 계속 사람 확인입니다.', basis: '10/15 이후 배송메모 중 시간 표현이 새로 들어간 77건의 문구 확인 · 하한만 있는 유형 22건은 모두 실제 승인', before: 'AI 승인 150건 중 147건 일치(98.0%) · 사람 확인 89건', after: 'AI 승인 173건 중 170건 일치(98.3%) · 승인으로 판단된 실제 반려 3건 · 사람 확인 66건' },
-    { ver: '4', day: '2026-12-10', act: '시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC', what: '시너지 변경 5종에 판단 순서 4단계를 넣었습니다. 스낵 · 조식 서비스가 없거나 미사용인 거래처는 반려, 담당자변경의 방문 고객사는 반려, 위펀오피스의 지금 값이 요청값과 같으면 사람 확인, 나머지는 승인입니다. 신규코드발급은 승인 · 반려 대신 확인 필요 항목 5가지를 표시합니다. 배송시간문의와 배송VOC는 처리 결과를 기록합니다.', basis: '처리 이력: 시너지 변경 5종 967건(완료 931 · 반려 28 · 취소 8) · 신규코드발급 921건(완료 798 · 반려 71 · 취소 52) · 배송시간문의 40건 · 배송VOC 23건', before: '-', after: '시너지 변경 5종 반려 28건에 적용: AI 반려 12건(물류 관리 대상 아님 5건 · 방문 고객사 담당자변경 7건) · 사람 확인 4건 · AI 승인 12건. 신규코드발급: 1회 예산 기준 미달 100건 중 85건 승인 · 월예산 없음 59건 중 47건 승인' }
+    { ver: '4', day: '2026-12-10', act: '시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC', what: '시너지 변경 5종에 판단 순서 4단계를 넣었습니다. 스낵 · 조식 서비스가 없거나 미사용인 거래처는 반려, 담당자변경의 방문 고객사는 반려, 위펀오피스의 지금 값이 요청값과 같으면 사람 확인, 나머지는 승인입니다. 신규코드발급은 승인 · 반려 대신 확인 필요 항목 5가지를 표시합니다. 배송시간문의와 배송VOC는 처리 결과를 기록합니다.', basis: '처리 이력: 시너지 변경 5종 967건(완료 931 · 반려 28 · 취소 8) · 신규코드발급 921건(완료 798 · 반려 71 · 취소 52) · 배송시간문의 40건 · 배송VOC 23건', before: '-', after: '시너지 변경 5종 반려 28건에 적용: AI 반려 12건(물류 관리 대상 아님 5건 · 방문 고객사 담당자변경 7건) · 사람 확인 4건 · AI 승인 12건. 신규코드발급: 1회 예산 기준 미달 100건 중 85건 승인 · 월예산 없음 59건 중 47건 승인' },
+    { ver: '5', day: '2026-12-11', act: '배송요청 5종 (조식 건)', what: '조식 건을 모두 사람 확인으로 두던 것을 없앴습니다. 조식 건도 다른 건과 같은 기준으로 승인 · 반려 · 사람 확인을 판단하고, 사유 끝에 「조식팀 전달」을 붙입니다. 조식 일정은 위펀오피스에 반영하지 않으므로 「기존 배송일이 위펀오피스 일정에 있는지」는 조식 건에서 보지 않습니다.', basis: '물류팀 기준(물류는 승인 여부까지 판단하고, 승인하면 조식팀으로 전달) · 10/15~12/11 조식 건 33건(승인 29 · 반려 4)', before: '조식 건 33건 모두 사람 확인', after: 'AI 승인 28건 중 24건 일치 · 나머지 4건은 요청자가 반려를 요청한 건 · 사람 확인 5건(메모 시간 표현 3 · 삭제 4일 이상 1 · 기존과 주기 같음 1)' }
   ];
   var AIJ_CAND_MIN = 5;   /* 보완 후보로 올리는 최소 건수 */
   var AIJ_LOG_DR = { from: '', to: '' }, AIJ_LOG_ROWS = [];
@@ -5195,7 +5202,7 @@ document.getElementById('__wpSave').onclick = function() {
   /* ── 「현재 로직」 ── 지금 AI 판단 칸이 쓰는 기준을 그대로 적는다. 기준을 고치면 여기와 AIJ_JOURNAL 을 같이 고친다 */
   var AIJ_LOGIC = [
     { t: '공통', d: '판단은 접수 시각 기준입니다. 표시와 대조만 하고, 승인 · 반려는 담당자가 누릅니다.', rows: [
-      ['-', '거래처명에 「조식」이 있는 배송요청 5종', '사람 확인', '조식 건 · 조식팀 전달 대상'] ] },
+      ['-', '거래처명에 「조식」이 있는 배송요청 5종', '아래 기준 그대로', '사유 끝에 「조식팀 전달」 표시 · 위펀오피스 일정 대조는 하지 않음'] ] },
     { t: '배송일정 생성 · 변경 · 삭제', d: '위에서부터 차례로 보고, 처음 해당하는 줄의 판단이 나옵니다.', rows: [
       ['1', '날짜가 없음', '반려', '날짜 없음'],
       ['2', '접수 시각이 대상 배송일(여러 날이면 가장 이른 날)의 2영업일 전 14:00을 넘음', '반려', '발주 마감 지남 12/11 14:00'],
@@ -5222,12 +5229,13 @@ document.getElementById('__wpSave').onclick = function() {
       ['2', '담당자변경인데 방문 · 택배를 알 수 없음', '사람 확인', '배송형태 미확인 (방문 · 택배 확인 필요)'],
       ['3', '위펀오피스의 지금 코스 · 주소 · 거래처명이 요청값과 같음', '사람 확인', '이미 반영된 것으로 보임 (위펀오피스 코스 주간100)'],
       ['4', '나머지', '승인', '서비스 · 지금 값 확인됨'] ] },
-    { t: '신규코드발급', d: '승인이 곧 코스 배정이라 승인 · 반려를 판단하지 않습니다. 아래 항목에 해당하면 「확인 필요」로만 표시합니다. 이력에서는 항목이 표시된 건도 대부분 승인됐습니다.', rows: [
-      ['-', '월예산이 비어 있음', '확인 필요', '월예산 없음'],
-      ['-', '1회 예산(월예산 ÷ 한 달 배송 횟수)이 택배 5만원 · 그 밖 10만원 미만', '확인 필요', '1회 예산 기준 미달'],
-      ['-', '주기는 있는데 배송요일이 비어 있음 (매일 · 수기 · 계획일정없음 제외)', '확인 필요', '요일 없음'],
-      ['-', '접수 시각이 첫배송희망일의 2영업일 전 14:00을 넘음', '확인 필요', '첫배송희망일 마감 지남'],
-      ['-', '같은 주소로 먼저 들어온 신규코드발급 요청(대기 · 완료)이 있음', '확인 필요', '같은 주소의 기존 요청 있음'] ] },
+    { t: '신규코드발급', d: '승인이 곧 코스 배정이라 승인 · 반려를 판단하지 않습니다. 아래 항목에 해당하면 「사람 확인」으로, 해당하는 항목이 없으면 「이상 없음」으로 표시합니다. 이력에서는 항목이 표시된 건도 대부분 승인됐습니다.', rows: [
+      ['-', '월예산이 비어 있음', '사람 확인', '월예산이 비어 있음'],
+      ['-', '1회 예산(월예산 ÷ 한 달 배송 횟수)이 택배 5만원 · 그 밖 10만원 미만', '사람 확인', '1회 예산이 기준보다 적음'],
+      ['-', '주기는 있는데 배송요일이 비어 있음 (매일 · 수기 · 계획일정없음 제외)', '사람 확인', '배송요일이 비어 있음'],
+      ['-', '접수 시각이 첫배송희망일의 2영업일 전 14:00을 넘음', '사람 확인', '첫배송희망일 기준 발주 마감이 지남'],
+      ['-', '같은 주소로 먼저 들어온 신규코드발급 요청(대기 · 완료)이 있음', '사람 확인', '같은 주소로 먼저 들어온 신규코드 요청이 있음'],
+      ['-', '위 항목에 해당하는 것이 없음', '이상 없음', '예산 · 요일 · 첫배송희망일 · 주소 확인됨'] ] },
     { t: '배송시간문의 · 배송VOC', d: '판단하지 않고 처리 결과를 기록합니다.', rows: [
       ['-', '배송시간문의', '조회 답변', '회신승인을 누르면 배송일정 조회 결과로 답변'],
       ['-', '배송VOC', '-', '승인 창에서 고른 원인 · 조치를 기록'] ] }
