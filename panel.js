@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261215-0957';
+  var PANEL_BUILD = '20261215-1024';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -193,6 +193,50 @@
     return ymdOf(addWorkdays(k, n));
   }
   function isOrderLocked(ymd) { return !!ymd && ymd < cutoffMinDate(); }
+  /* ── 14시 이후 생성 안내 (물류팀 기준 26.12.15) ──
+     배송일 D의 발주는 2영업일 전 14시에 만들어진다. 14시 ~ 15시(승인 차단) 사이에 새로 생기는 배송일은 승인되지만
+     14시 발주에 들어가지 않아 큐레이션팀이 따로 챙겨야 한다 → 요청자에게 큐레이션팀 전달을 안내한다(접수 팝업 · 승인 슬랙 회신). */
+  var CURE_CUT = '14:00';
+  var CURE_MSG = '14시 이후 일정 생성 건입니다. 큐레이션팀에 전달 부탁드립니다';
+  function cureLate(dates, at) {   /* dates 중 2영업일 전 14:00이 at(없으면 지금) 이전·같은 날짜 */
+    var t = String(at || now()).replace('T', ' ').slice(0, 16);
+    return (dates || []).map(function(d) { return String(d || '').trim(); }).filter(function(d) {
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) && t >= subWorkdays(d, 2) + ' ' + CURE_CUT;
+    });
+  }
+  function cureNote(dates) {   /* 승인 메모(= 요청자 슬랙 회신)에 붙일 한 줄. 해당 없으면 '' */
+    var h = cureLate(dates);
+    return h.length ? ' · ' + CURE_MSG + ' (' + h.map(function(d) { return d.slice(5).replace('-', '/'); }).join(', ') + ')' : '';
+  }
+  function cureDatesOf(action, detail, branchName) {   /* 요청이 새로 만드는 배송일 (조식 건 · 일정 안 만드는 주기는 없음) */
+    if (/조식/.test(String(branchName || ''))) return [];
+    if (action === '배송일정생성') return String(detailGet(detail, '배송일') || '').split(',');
+    if (action === '배송일정변경') return [detailGet(detail, '변경배송일')];
+    if (action === '배송주기변경') {
+      var cyc = String(detailGet(detail, '변경주기') || '');
+      if (!cyc || /계획일정없음|수기일정생성/.test(cyc)) return [];
+      var d1 = d1Of({ detail: detail }), cmin = cutoffMinDate(), b = (d1 && d1 > cmin) ? d1 : cmin;
+      var days = String(detailGet(detail, '변경요일') || detailGet(detail, '배송요일') || '').split(',').map(function(x) { return x.trim().charAt(0); }).filter(Boolean);
+      return (!days.length || days.indexOf(dowOf(b)) > -1) ? [b] : [];
+    }
+    return [];
+  }
+  function curePop(action, detail, branchName) {   /* 접수 · 직접 반영 직후 패널 안 팝업 (브라우저 알림창 아님) */
+    var h = cureLate(cureDatesOf(action, detail, branchName));
+    if (!h.length) return;
+    var id = '__wpCurePop', old = document.getElementById(id);
+    if (old) old.remove();
+    var box = document.createElement('div');
+    box.id = id;
+    box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,92vw);background:#fff;border:2px solid #F59E0B;border-radius:10px;box-shadow:0 24px 60px rgba(2,8,20,.35);padding:18px 20px;z-index:2147483647;font-size:14px;color:#0F172A;line-height:1.6;word-break:keep-all';
+    box.innerHTML = '<div style="font-weight:800;color:#B45309;font-size:15px;margin-bottom:6px">큐레이션팀 전달 필요</div>' +
+      '<div>14시 이후 접수된 일정 생성 요청입니다.<br>승인되면 큐레이션팀에 전달 부탁드립니다.</div>' +
+      '<div style="color:#64748B;font-size:12.5px;margin-top:6px">대상 배송일: ' + h.map(function(d) { return esc(addDow(d)); }).join(', ') + '</div>' +
+      '<div style="text-align:right;margin-top:14px"><button class="wp-btn" id="__wpCurePopOk">확인</button></div>';
+    (document.getElementById('__wp') || document.body).appendChild(box);
+    document.getElementById('__wpCurePopOk').onclick = function() { box.remove(); };
+  }
+  /* ── 14시 안내 끝 ── */
   function dowOf(ymd) { return DOWK[new Date(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)).getDay()]; }
   function lockMsg(dates) {
     var m = cutoffMinDate();
@@ -2604,6 +2648,7 @@
         }).then(function() {
           toast('✓ 위펀 오피스에 바로 반영됐습니다', '#0a7d47');
           successScreen('✓ 위펀 오피스에 바로 반영됐습니다.');
+          curePop(action, o.detail, br.name);
         }).catch(function(e) {
           sb.disabled = false;
           sb.textContent = '바로 반영';
@@ -2618,6 +2663,7 @@
         successScreen(IS_ADMIN ?
           '✓ 반영요청으로 접수됐습니다. 관리자용 검토 화면에서 승인해야 오피스에 반영됩니다.' :
           '✓ 요청이 제출됐습니다. 관리자 승인 대기 중입니다.');
+        curePop(action, o.detail, br.name);
       }).catch(function(e) {
         sb.disabled = false;
         sb.textContent = (IS_ADMIN ? '바로 반영' : '요청 제출');
@@ -4249,15 +4295,19 @@ document.getElementById('__wpSave').onclick = function() {
   /* ══════════ AI 판단 표시 · 대조 기록 (배송요청검토 5종) ══════════
      목적: 자동 승인으로 넘어가기 전, 규칙으로 낸 판단과 담당자의 실제 처리를 건별로 대조해 일치율을 쌓는다.
      - 표시만 한다. 승인·반려 동작, 승인 차단(ORDER_CUTOFF_MIN, 승인 시각 15시), 처리 메모(adminNote), 슬랙 회신은 건드리지 않는다.
-     - 판단은 접수 시각 기준이다. 다만 배송일정의 발주 마감(2영업일 전 14시)은 처리하는 시점에도 한 번 더 본다(기준 6번, 26.12.15).
+       (14시 이후 생성 안내 한 줄은 AI 판단이 아니라 cureNote 가 승인 결과에 붙인다)
+     - 판단은 접수 시각 기준이다. 다만 배송일정의 승인 마감(2영업일 전 15시)은 처리하는 시점에도 한 번 더 본다(기준 6번 · 7번, 26.12.15).
+       14시~15시에 새로 생기는 배송일은 승인으로 보고 사유에 큐레이션팀 전달을 적는다(기준 7번).
      - 대조 기록은 서버 aij_logs 표에 요청 1건당 1줄. 처음 처리한 때(승인·수정승인·반려·예약 승인) 화면에 보이던 판단을 그대로 남긴다.
      - 기준을 고치면 AIJ_RULE_VER 를 올린다. 기록에 같이 남아 기준별 일치율을 나눠 볼 수 있다. */
-  var AIJ_RULE_VER = '6';   /* 6 = 배송일정: 처리하는 시점에 발주 마감(2영업일 전 14시)이 지났으면 반려, 마감 반려 사유 통일 · 5 = 조식 건도 같은 기준으로 판단(사유 끝에 조식팀 전달) · 2 = 배송메모 기준 D (시간 제한 안내는 승인, 그 밖의 새 시간 표현은 사람 확인) · 3 = 몇 시 이후 요청(하한만)은 시간 제한 안내로 승인 · 4 = 시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC 추가 */
+  var AIJ_RULE_VER = '7';   /* 7 = 배송일정: 반려는 15시(승인 차단과 같음)부터, 14~15시에 새로 생기는 배송일은 승인 · 큐레이션팀 전달 · 6 = 배송일정: 처리하는 시점에 발주 마감(2영업일 전 14시)이 지났으면 반려, 마감 반려 사유 통일 · 5 = 조식 건도 같은 기준으로 판단(사유 끝에 조식팀 전달) · 2 = 배송메모 기준 D (시간 제한 안내는 승인, 그 밖의 새 시간 표현은 사람 확인) · 3 = 몇 시 이후 요청(하한만)은 시간 제한 안내로 승인 · 4 = 시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC 추가 */
   var AIJ_ACTS = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1, '배송주기변경': 1, '배송메모': 1 };
   var AIJ_SCHED = { '배송일정생성': 1, '배송일정변경': 1, '배송일정삭제': 1 };
   var AIJ_ORDER = ['배송일정생성', '배송일정변경', '배송일정삭제', '배송주기변경', '배송메모'];
   var AIJ_CUT = '14:00';          /* 1차 발주 마감 — 대상 배송일 2영업일 전 */
   var AIJ_CUT_WD = 2;
+  var AIJ_LOCK = '15:00';         /* 승인 마감 — 승인 차단(ORDER_CUTOFF_MIN)과 같은 시각. 이때부터 반려 (기준 7번) */
+  var AIJ_CURE_WHY = '14시 이후 생성 · 승인 후 큐레이션팀 전달';   /* 14~15시에 새로 생기는 배송일 (기준 7번) */
   var AIJ_LATE_WHY = '발주마감으로 인한 반려, 물류팀 문의 요망';   /* 발주 마감 반려의 사유(접수가 늦은 건 · 처리 시점에 마감이 지난 건 공통) */
   var AIJ_DEL_MANY = 4;           /* 삭제일이 이 개수 이상이면 사람 확인 */
   function aijYmds(v) { return String(v || '').match(/\d{4}-\d{2}-\d{2}/g) || []; }
@@ -4278,6 +4328,11 @@ document.getElementById('__wpSave').onclick = function() {
     var dt = aijDates(it);
     if (!dt.ok) return '';
     return subWorkdays(dt.all.slice().sort()[0], AIJ_CUT_WD) + ' ' + AIJ_CUT;
+  }
+  /* 승인 마감 시각 = 같은 날의 15:00 (승인 차단과 같음). 날짜가 없으면 '' */
+  function aijLockOf(it) {
+    var c = aijCutOf(it);
+    return c ? c.slice(0, 10) + ' ' + AIJ_LOCK : '';
   }
   /* 처리 시각: 대기 건은 지금, 이미 처리된 건(미리 보기)은 처리된 시각. 알 수 없으면 '' (검사 생략) */
   function aijDecideTs(it, ctx) {
@@ -4427,14 +4482,18 @@ document.getElementById('__wpSave').onclick = function() {
     var first = dt.all.slice().sort()[0];
     var cut = subWorkdays(first, AIJ_CUT_WD) + ' ' + AIJ_CUT;
     var ts = String(it.ts || '').slice(0, 16);
-    var late = !!ts && ts >= cut;
-    S('2', '발주 마감 (가장 이른 날의 2영업일 전 ' + AIJ_CUT + ') 전에 접수됐는지', '접수 ' + aijTsS(ts) + ' · 마감 ' + aijTsS(cut), late ? '반려' : '통과');
+    var lock = cut.slice(0, 10) + ' ' + AIJ_LOCK;
+    var late = !!ts && ts >= lock;
+    S('2', '승인 마감 (가장 이른 날의 2영업일 전 ' + AIJ_LOCK + ') 전에 접수됐는지', '접수 ' + aijTsS(ts) + ' · 승인 마감 ' + aijTsS(lock), late ? '반려' : '통과');
     if (late) return R('반려', AIJ_LATE_WHY);
-    /* 기준 6번: 접수는 마감 전이어도 처리하는 시점에 마감이 지났으면 반려 */
+    /* 기준 6번 · 7번: 접수는 마감 전이어도 처리하는 시점에 승인 마감(15시)이 지났으면 반려 */
     var dts = aijDecideTs(it, ctx);
-    var lateNow = !!dts && dts >= cut;
-    S('3', '처리하는 시점이 발주 마감 전인지 (접수는 마감 전이어도 처리할 때 마감이 지났으면 반려)', dts ? ((it.status === '대기' && !ctx.now ? '지금 ' : '처리 ') + aijTsS(dts) + ' · 마감 ' + aijTsS(cut)) : '처리 시각을 알 수 없어 확인하지 않음', dts ? (lateNow ? '반려' : '통과') : '-');
+    var lateNow = !!dts && dts >= lock;
+    S('3', '처리하는 시점이 승인 마감 전인지 (접수는 마감 전이어도 처리할 때 마감이 지났으면 반려)', dts ? ((it.status === '대기' && !ctx.now ? '지금 ' : '처리 ') + aijTsS(dts) + ' · 승인 마감 ' + aijTsS(lock)) : '처리 시각을 알 수 없어 확인하지 않음', dts ? (lateNow ? '반려' : '통과') : '-');
     if (lateNow) { var r6 = R('반려', AIJ_LATE_WHY); r6.x = { lateNow: 1 }; return r6; }
+    /* 기준 7번: 14시 발주 뒤에 새로 생기는 배송일 → 승인 · 큐레이션팀 전달 */
+    var cAt = dts || ts, after14 = !!cAt && cAt >= cut;
+    var cure = jo ? [] : cureLate(dt.make, cAt);
     var off = dt.make.filter(function(x) { return !!offDayLabel(x); });
     S('4', '생성 · 변경하려는 날짜가 휴무일(토 · 일 · 공휴일)인지', dt.make.length ? dt.make.map(aijMdW).join(', ') : (kind + ' 요청이라 해당 없음'), dt.make.length ? (off.length ? '반려' : '통과') : '-');
     if (off.length) return R('반려', '휴무일 ' + off.map(aijMd).join(', '));
@@ -4448,7 +4507,9 @@ document.getElementById('__wpSave').onclick = function() {
     var many = it.action === '배송일정삭제' && dt.need.length >= AIJ_DEL_MANY;
     S('7', '삭제할 날짜가 ' + AIJ_DEL_MANY + '일 이상인지', it.action === '배송일정삭제' ? ('삭제 ' + dt.need.length + '일') : (kind + ' 요청이라 해당 없음'), it.action === '배송일정삭제' ? (many ? '사람 확인' : '통과') : '-');
     if (many) return R('확인', '삭제 ' + dt.need.length + '일 · 주기변경(계획일정없음) 안내 대상', ns);
-    return R('승인', '마감 전 · 중복 없음', ns);
+    S('8', '새로 생기는 배송일이 14시 발주 뒤에 생성되는지 (승인 후 큐레이션팀 전달)', !dt.make.length ? (kind + ' 요청이라 해당 없음') : (jo ? '조식 건이라 해당 없음' : (cure.length ? '14시 이후 생성 ' + cure.map(aijMdW).join(', ') : (cAt ? '14시 발주 전 (' + aijTsS(cAt) + ')' : '확인하지 않음'))), cure.length ? '큐레이션팀 전달' : (dt.make.length && !jo && cAt ? '통과' : '-'));
+    if (cure.length) { var r7 = R('승인', AIJ_CURE_WHY, ns); r7.x = { after14: 1 }; return r7; }
+    return R('승인', after14 ? '승인 마감(15시) 전 · 중복 없음' : '마감 전 · 중복 없음', ns);
   }
   /* 중복 = 같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기·완료). 처리 이력 검증(10/15 이후)에 쓴 기준과 같다 */
   function aijKey(it) { return String(it.branchId || it.hot || it.branchName || ''); }
@@ -4832,14 +4893,20 @@ document.getElementById('__wpSave').onclick = function() {
       if (!it || !AIJ_REC[it.action]) return;
       var j = AIJ_SHOWN[id] || aijFull(it, { row: null, priorNew: [] });
       if (!j) return;
-      /* 기준 6번: 화면을 그린 뒤에 발주 마감(14시)이 지났을 수 있어, 처리하는 순간에 마감을 한 번 더 본다. 화면에 보이던 판단은 x.shown 에 남긴다 */
+      /* 기준 6번 · 7번: 화면을 그린 뒤에 시각이 지났을 수 있어, 처리하는 순간에 한 번 더 본다.
+         승인 마감(15시)이 지났으면 반려(화면에 보이던 판단은 x.shown), 14시가 지나 새 배송일이 발주 뒤에 생기면 승인 · 큐레이션팀 전달 */
       if (AIJ_SCHED[it.action] && j.v !== '반려') {
-        var c6 = aijCutOf(it);
-        if (c6 && now().slice(0, 16) >= c6) {
+        var c6 = aijLockOf(it), n6 = now().slice(0, 16), jo6 = /조식/.test(String(it.branchName || ''));
+        if (c6 && n6 >= c6) {
           var x6 = {};
           try { x6 = JSON.parse(JSON.stringify(j.x || {})); } catch (e6) {}
           x6.lateNow = 1; x6.shown = j.v;
-          j = { v: '반려', why: AIJ_LATE_WHY + (/조식/.test(String(it.branchName || '')) ? AIJ_JO_TAIL : ''), x: x6 };
+          j = { v: '반려', why: AIJ_LATE_WHY + (jo6 ? AIJ_JO_TAIL : ''), x: x6 };
+        } else if (j.v === '승인' && !jo6 && !(j.x && j.x.after14) && cureLate(aijDates(it).make, n6).length) {
+          var x7 = {};
+          try { x7 = JSON.parse(JSON.stringify(j.x || {})); } catch (e7) {}
+          x7.after14 = 1; x7.shownWhy = j.why;
+          j = { v: '승인', why: AIJ_CURE_WHY, x: x7 };
         }
       }
       var x = {};
@@ -4892,7 +4959,7 @@ document.getElementById('__wpSave').onclick = function() {
     return { rows: out, total: t };
   }
   function aijWhyKey(w) { return String(w || '').replace(/ · 조식팀 전달/, '').replace(/\s*\((오피스 일정|위펀오피스) 미확인\)/, '').replace(/[0-9]{1,2}\/[0-9]{1,2}( [0-9]{2}:[0-9]{2})?(, )?/g, '').replace(/매주\d회인데 요일 \d개/, '매주 N회인데 요일 수 다름').replace(/삭제 \d+일/, '삭제 4일 이상').replace(/\(서비스: [^)]*\)/, '(스낵 · 조식 서비스 없음)').replace(/미사용 거래처 \([^)]*\)/, '미사용 거래처').replace(/이미 반영된 것으로 보임 \(위펀오피스 (코스|거래처명|주소).*$/, '이미 반영된 것으로 보임 (위펀오피스 $1)').trim(); }
-  function aijMemoOf(r) { var x = aijX(r), m = []; if (x.lateNow) m.push('접수는 마감 전 · 처리 시점에 14시 마감 지남'); if (x.lockedAtDecide) m.push('처리 시점에 승인 차단(15시) 지남'); if (x.booking) m.push('예약 승인'); if (x.noSched) m.push('오피스 일정 미확인'); if (x.noOffice) m.push('위펀오피스 미확인'); return m.join(' · '); }
+  function aijMemoOf(r) { var x = aijX(r), m = []; if (x.lateNow) m.push('접수는 마감 전 · 처리 시점에 15시 승인 마감 지남'); if (x.after14) m.push('14시 이후 생성 · 큐레이션팀 전달 안내'); if (x.lockedAtDecide) m.push('처리 시점에 승인 차단(15시) 지남'); if (x.booking) m.push('예약 승인'); if (x.noSched) m.push('오피스 일정 미확인'); if (x.noOffice) m.push('위펀오피스 미확인'); return m.join(' · '); }
   function aijDaySort(a, b) { return String(b.k).localeCompare(String(a.k)); }
   /* 승인 · 반려를 판단하는 구분(배송요청 5종 · 시너지 변경 5종) */
   function aijTablesJudge(rows, grp) {
@@ -5147,7 +5214,8 @@ document.getElementById('__wpSave').onclick = function() {
     { ver: '3', day: '2026-12-10', act: '배송메모', what: '「몇 시 이후 · 몇 시부터 방문/배송 요청」처럼 하한만 있는 문장은 「그 전 방문 금지」와 같은 뜻이라 시간 제한 안내로 보고 승인합니다. 범위(~ · 사이), 상한(이전 · 까지), 오전 · 오후 지정, 시간 고정 요청은 계속 사람 확인입니다.', basis: '10/15 이후 배송메모 중 시간 표현이 새로 들어간 77건의 문구 확인 · 하한만 있는 유형 22건은 모두 실제 승인', before: 'AI 승인 150건 중 147건 일치(98.0%) · 사람 확인 89건', after: 'AI 승인 173건 중 170건 일치(98.3%) · 승인으로 판단된 실제 반려 3건 · 사람 확인 66건' },
     { ver: '4', day: '2026-12-10', act: '시너지 변경 5종 · 신규코드발급 · 배송시간문의 · 배송VOC', what: '시너지 변경 5종에 판단 순서 4단계를 넣었습니다. 스낵 · 조식 서비스가 없거나 미사용인 거래처는 반려, 담당자변경의 방문 고객사는 반려, 위펀오피스의 지금 값이 요청값과 같으면 사람 확인, 나머지는 승인입니다. 신규코드발급은 승인 · 반려 대신 확인 필요 항목 5가지를 표시합니다. 배송시간문의와 배송VOC는 처리 결과를 기록합니다.', basis: '처리 이력: 시너지 변경 5종 967건(완료 931 · 반려 28 · 취소 8) · 신규코드발급 921건(완료 798 · 반려 71 · 취소 52) · 배송시간문의 40건 · 배송VOC 23건', before: '-', after: '시너지 변경 5종 반려 28건에 적용: AI 반려 12건(물류 관리 대상 아님 5건 · 방문 고객사 담당자변경 7건) · 사람 확인 4건 · AI 승인 12건. 신규코드발급: 1회 예산 기준 미달 100건 중 85건 승인 · 월예산 없음 59건 중 47건 승인' },
     { ver: '5', day: '2026-12-11', act: '배송요청 5종 (조식 건)', what: '조식 건을 모두 사람 확인으로 두던 것을 없앴습니다. 조식 건도 다른 건과 같은 기준으로 승인 · 반려 · 사람 확인을 판단하고, 사유 끝에 「조식팀 전달」을 붙입니다. 조식 일정은 위펀오피스에 반영하지 않으므로 「기존 배송일이 위펀오피스 일정에 있는지」는 조식 건에서 보지 않습니다.', basis: '물류팀 기준(물류는 승인 여부까지 판단하고, 승인하면 조식팀으로 전달) · 10/15~12/11 조식 건 33건(승인 29 · 반려 4)', before: '조식 건 33건 모두 사람 확인', after: 'AI 승인 28건 중 24건 일치 · 나머지 4건은 요청자가 반려를 요청한 건 · 사람 확인 5건(메모 시간 표현 3 · 삭제 4일 이상 1 · 기존과 주기 같음 1)' },
-    { ver: '6', day: '2026-12-15', act: '배송일정 생성 · 변경 · 삭제', what: '접수는 발주 마감 전이어도, 처리하는 시점에 발주 마감(가장 이른 날의 2영업일 전 14:00)이 지났으면 반려로 판단합니다. 화면을 그린 뒤 14:00이 지난 경우도 처리하는 순간에 한 번 더 봅니다. 14:00 정각부터 마감으로 봅니다. 발주 마감 반려의 사유는 「발주마감으로 인한 반려, 물류팀 문의 요망」으로 통일했습니다.', basis: '물류팀 기준(발주는 14시 이전, 14시 이후는 반려) · 12/10~12/14 대조 기록의 불일치 3건(접수 12/11 13:55~13:58, 처리 18:06~18:08, 모두 실제 반려) · 10/15~12/14 배송일정 처리 이력 400건', before: 'AI 승인 374건 중 350건 일치(93.6%) · 승인으로 판단된 실제 반려 24건', after: 'AI 승인 361건 중 348건 일치(96.4%) · 승인으로 판단된 실제 반려 13건 · 처리 시점 마감으로 반려 판단 13건 중 실제 반려 11건, 실제 승인 2건(14:07 · 14:52 처리, 승인 차단 15시 전)' }
+    { ver: '6', day: '2026-12-15', act: '배송일정 생성 · 변경 · 삭제', what: '접수는 발주 마감 전이어도, 처리하는 시점에 발주 마감(가장 이른 날의 2영업일 전 14:00)이 지났으면 반려로 판단합니다. 화면을 그린 뒤 14:00이 지난 경우도 처리하는 순간에 한 번 더 봅니다. 14:00 정각부터 마감으로 봅니다. 발주 마감 반려의 사유는 「발주마감으로 인한 반려, 물류팀 문의 요망」으로 통일했습니다.', basis: '물류팀 기준(발주는 14시 이전, 14시 이후는 반려) · 12/10~12/14 대조 기록의 불일치 3건(접수 12/11 13:55~13:58, 처리 18:06~18:08, 모두 실제 반려) · 10/15~12/14 배송일정 처리 이력 400건', before: 'AI 승인 374건 중 350건 일치(93.6%) · 승인으로 판단된 실제 반려 24건', after: 'AI 승인 361건 중 348건 일치(96.4%) · 승인으로 판단된 실제 반려 13건 · 처리 시점 마감으로 반려 판단 13건 중 실제 반려 11건, 실제 승인 2건(14:07 · 14:52 처리, 승인 차단 15시 전)' },
+    { ver: '7', day: '2026-12-15', act: '배송일정 생성 · 변경 · 삭제', what: '반려는 승인 차단과 같은 15:00(가장 이른 날의 2영업일 전)부터로 바꿨습니다. 14:00 ~ 15:00 사이 처리 건은 승인으로 보고, 새로 생기는 배송일이 14시 발주 뒤에 만들어지면 사유에 「14시 이후 생성 · 승인 후 큐레이션팀 전달」을 적습니다. 같은 경우 요청자에게 접수 팝업과 승인 슬랙 회신으로 큐레이션팀 전달을 안내합니다.', basis: '물류팀 기준(15시까지 승인, 14시 이후 생성 건은 큐레이션팀 전달) · 10/15~12/15 배송일정 처리 이력 403건: 14~15시 처리 3건 모두 실제 승인, 15시 이후 처리 13건 모두 실제 반려', before: '14:00부터 반려 (기준 6번)', after: '15:00부터 반려 · 14~15시 처리 3건이 승인으로 일치' }
   ];
   var AIJ_CAND_MIN = 5;   /* 보완 후보로 올리는 최소 건수 */
   var AIJ_LOG_DR = { from: '', to: '' }, AIJ_LOG_ROWS = [];
@@ -5230,17 +5298,18 @@ document.getElementById('__wpSave').onclick = function() {
 
   /* ── 「현재 로직」 ── 지금 AI 판단 칸이 쓰는 기준을 그대로 적는다. 기준을 고치면 여기와 AIJ_JOURNAL 을 같이 고친다 */
   var AIJ_LOGIC = [
-    { t: '공통', d: '판단은 접수 시각 기준입니다. 배송일정의 발주 마감만 처리하는 시점에도 한 번 더 봅니다. 표시와 대조만 하고, 승인 · 반려는 담당자가 누릅니다.', rows: [
+    { t: '공통', d: '판단은 접수 시각 기준입니다. 배송일정의 승인 마감(15시)만 처리하는 시점에도 한 번 더 봅니다. 표시와 대조만 하고, 승인 · 반려는 담당자가 누릅니다.', rows: [
       ['-', '거래처명에 「조식」이 있는 배송요청 5종', '아래 기준 그대로', '사유 끝에 「조식팀 전달」 표시 · 위펀오피스 일정 대조는 하지 않음'] ] },
     { t: '배송일정 생성 · 변경 · 삭제', d: '위에서부터 차례로 보고, 처음 해당하는 줄의 판단이 나옵니다.', rows: [
       ['1', '날짜가 없음', '반려', '날짜 없음'],
-      ['2', '접수 시각이 대상 배송일(여러 날이면 가장 이른 날)의 2영업일 전 14:00 이후', '반려', '발주마감으로 인한 반려, 물류팀 문의 요망'],
-      ['3', '접수는 마감 전이지만, 처리하는 시점이 2영업일 전 14:00 이후', '반려', '발주마감으로 인한 반려, 물류팀 문의 요망'],
+      ['2', '접수 시각이 대상 배송일(여러 날이면 가장 이른 날)의 2영업일 전 15:00 이후 (승인 차단과 같은 시각)', '반려', '발주마감으로 인한 반려, 물류팀 문의 요망'],
+      ['3', '접수는 마감 전이지만, 처리하는 시점이 2영업일 전 15:00 이후', '반려', '발주마감으로 인한 반려, 물류팀 문의 요망'],
       ['4', '생성 · 변경하려는 날짜가 휴무일(토 · 일 · 공휴일)', '반려', '휴무일 12/19'],
       ['5', '같은 거래처 · 같은 작업 · 같은 날짜의 앞 요청(대기 · 완료)이 있음', '반려', '중복 · 앞 요청 12/21'],
       ['6', '변경 · 삭제할 기존 배송일이 위펀오피스 일정에 없음', '반려', '기존 배송일 없음 12/21'],
       ['7', '삭제할 날짜가 4일 이상', '사람 확인', '삭제 4일 · 주기변경(계획일정없음) 안내 대상'],
-      ['8', '나머지', '승인', '마감 전 · 중복 없음'] ] },
+      ['8', '새로 생기는 배송일이 2영업일 전 14:00 발주 뒤에 생성됨 (14:00 ~ 15:00 처리)', '승인', '14시 이후 생성 · 승인 후 큐레이션팀 전달'],
+      ['9', '나머지', '승인', '마감 전 · 중복 없음 (14:00 ~ 15:00 처리는 「승인 마감(15시) 전 · 중복 없음」)'] ] },
     { t: '배송주기변경', d: '', rows: [
       ['1', '매주 N회인데 요일 수가 N개가 아님', '반려', '매주2회인데 요일 1개'],
       ['2', '기존과 주기 · 요일이 같음', '사람 확인', '기존과 주기·요일 같음'],
@@ -5656,7 +5725,7 @@ document.getElementById('__wpSave').onclick = function() {
           if (!gds.length) throw new Error('배송일 없음');
           var gch = Promise.resolve();
           gds.forEach(function(dv) { gch = gch.then(function() { return createDelivery(sid, dv); }); });
-          return gch.then(function() { return gds.join(', ') + ' 생성'; });
+          return gch.then(function() { return gds.join(', ') + ' 생성' + cureNote(gds); });
         }
         if (it.action === '배송일정변경') {
           var od = detailGet(it.detail, '기존배송일'),
@@ -5669,7 +5738,7 @@ document.getElementById('__wpSave').onclick = function() {
             var omr = orderedMsg(ev[0], od);
             if (omr) throw new Error('⛔ 발주 생성 후 변경 차단 — ' + omr);
             return moveDelivery(sid, ev[0].orderScheduleId, nd).then(function() {
-              return od + '→' + nd + ' 변경';
+              return od + '→' + nd + ' 변경' + cureNote([nd]);
             });
           });
         }
@@ -5731,7 +5800,8 @@ document.getElementById('__wpSave').onclick = function() {
             var t = todayStr();
             var fut = (evs || []).filter(function(e) { return e.deliveryDate >= t; });
             if (!fut.length) { throw new Error('주기를 재생성했지만 일정이 0건입니다 — [영업 > 서비스 > 정보수정]의 배송일정 생성기간을 확인하세요.'); }
-            return cyc + (days.length ? '(' + days.join(',') + ')' : '') + ' 재생성 (' + fut.length + '건 확인)' + (begin ? ' · ' + begin + '부터' : '') + (it._keptBack ? ' · 희망일 전 기존배송 유지 ' + it._keptBack.join(',') : '');
+            var _cn = cureNote(fut.map(function(e) { return e.deliveryDate; }).filter(function(d) { return !begin || d >= begin; }));
+            return cyc + (days.length ? '(' + days.join(',') + ')' : '') + ' 재생성 (' + fut.length + '건 확인)' + (begin ? ' · ' + begin + '부터' : '') + (it._keptBack ? ' · 희망일 전 기존배송 유지 ' + it._keptBack.join(',') : '') + _cn;
           });
         });
       });
