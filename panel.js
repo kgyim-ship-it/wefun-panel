@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261216-1902';
+  var PANEL_BUILD = '20261217-1700';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -737,8 +737,8 @@
     var qs = Object.keys(params).map(function(k) {
       return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
     }).join('&');
-    var READS = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, aij_list: 1, aij_add: 1 };   /* 순수 읽기 (aij_add 는 요청 목록을 안 바꾸므로 캐시 무효화 제외) */
-    var RETRY_OK = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, sent: 1, aij_list: 1, aij_add: 1 };  /* sent·aij_add=멱등이라 재시도 안전 */
+    var READS = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, aij_list: 1, aij_add: 1, scope_list: 1, scope_claim: 1, scope_applied: 1 };   /* 순수 읽기 (aij_add 는 요청 목록을 안 바꾸므로 캐시 무효화 제외) */
+    var RETRY_OK = { list: 1, ping: 1, one: 1, comment_list: 1, board_list: 1, sent: 1, aij_list: 1, aij_add: 1, scope_list: 1, scope_applied: 1 };  /* sent·aij_add=멱등이라 재시도 안전 */
     return fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: qs }).then(function(r) {
       return r.text();
     }).then(function(t) {
@@ -3547,6 +3547,10 @@ document.getElementById('__wpSave').onclick = function() {
     if (_ajl) { _ajl.onclick = function() { AIJ_LOG_GRP = (group === 'syn' ? 'syn' : 'deliv'); viewAijLog(); }; }
     var _ajg = document.getElementById('__wpAijLogicBtn');
     if (_ajg) { _ajg.onclick = viewAijLogic; }
+    if (group === 'syn' && VIEW.firstChild) {   /* SCOPE 결과 → 위펀오피스 적용 대기 (켜졌고 결과가 있을 때만 보임) */
+      VIEW.firstChild.insertAdjacentHTML('afterend', '<div id="__wpScopeBar"></div><div id="__wpScopeLog" class="wp-log" style="display:none;max-height:220px;overflow:auto;margin:0 0 10px;font-size:12.5px"></div>');
+      scopeBarLoad();
+    }
     if (NODATE) {  /* 대기·미전달은 기간 개념이 없다 — 날짜칸 잠금 */
       document.getElementById('__wpRF').disabled = true;
       document.getElementById('__wpRT').disabled = true;
@@ -5350,6 +5354,146 @@ document.getElementById('__wpSave').onclick = function() {
     aijNavBind();
   }
 
+
+  /* ══════════ SCOPE 연결 (시너지 변경 6종) — 26.12.17 ══════════
+     워커가 승인된 시너지 변경을 SCOPE 로 보내고, SCOPE 가 시너지 반영 결과를 워커(scope_sync)에 돌려준다.
+     패널은 ① 처리 칸에 상태를 보여 주고 ② 결과가 「완료」인 건을 [적용] 버튼으로 위펀오피스에 넣는다.
+     SCOPE 가 꺼져 있으면(워커에 SCOPE 주소·키 없음) scope_sync 가 비어 있어 아무것도 보이지 않는다 → 지금과 같음.
+     위펀오피스 적용 규칙은 「배송정보 일괄입력」(processRow)과 같다. 신규만 거래처명 검색 대신 요청의 거래처 ID 로 찾는다. */
+  var SCOPE_ST = { '접수': 1, '반영 중': 1, '완료': 1, '실패': 1 };
+  function scopeText(s) {
+    if (!s) return '';
+    var ap = String(s.applied_ts || '');
+    if (ap && !/^진행/.test(ap)) return '<span style="color:#0a7d47;font-weight:700">SCOPE · 위펀오피스 적용 ' + esc(fmtTs(ap)) + '</span>';
+    if (/^진행/.test(ap)) return '<span style="color:#1f4e78;font-weight:700">SCOPE · 위펀오피스 적용 중</span>';
+    if (s.res_st === '완료') return '<span style="color:#0a7d47;font-weight:700">SCOPE · 시너지 반영 ' + esc(fmtTs(s.res_ts || '')) + ' · 위펀오피스 적용 대기</span>';
+    if (s.res_st === '실패') return '<span style="color:#b00;font-weight:700">SCOPE · 시너지 반영 실패' + (s.res_reason ? ' — ' + esc(s.res_reason) : '') + '</span>';
+    if (s.res_st === '반영 중') return '<span style="color:#1f4e78;font-weight:700">SCOPE · 시너지 반영 중</span>';
+    if (s.st === '접수') return '<span style="color:#1f4e78;font-weight:700">SCOPE · 접수' + (s.sent_ts ? ' ' + esc(fmtTs(s.sent_ts)) : '') + '</span>';
+    if (s.st === '실패') return '<span style="color:#b45309;font-weight:700">SCOPE · 보내기 실패 (다시 보냄)</span>';
+    return '';   /* 꺼짐 — 지금처럼 코드전달 엑셀 */
+  }
+  function scopeBadges(box, items) {
+    var ids = (items || []).filter(function(it) { return it.status === '완료' && codeTarget(it); }).map(function(it) { return it.id; });
+    if (!ids.length) return;
+    api({ e: 'scope_list', ids: ids.slice(0, 300).join(',') }).then(function(j) {
+      var by = {};
+      ((j && j.items) || []).forEach(function(x) { by[x.id] = x; });
+      [].forEach.call(box.querySelectorAll('.__wpScope'), function(el) {
+        var s = by[el.getAttribute('data-id')];
+        var h = scopeText(s);
+        if (h) { el.innerHTML = h; el.style.marginTop = '2px'; }   /* 꺼져 있으면 빈 칸(높이 0) 그대로 — 화면이 지금과 같다 */
+        if (s && s.st === '접수') {   /* SCOPE 가 받은 건은 전달취소 버튼을 숨긴다 (워커도 막는다) */
+          var tr = el.parentNode;
+          while (tr && tr.tagName !== 'TD') tr = tr.parentNode;
+          var ub = tr && tr.querySelector('.__wpUnsent');
+          if (ub) ub.style.display = 'none';
+        }
+      });
+    }).catch(function() { /* 옛 워커이거나 일시 오류 — 표시만 안 한다 */ });
+  }
+  /* 엑셀 한 줄과 같은 모양으로 만든다 (codeRow → parseFile 과 같은 변환) */
+  function scopeRowOf(it, s) {
+    return codeRow(it).then(function(c) {
+      var parts = [];
+      String(c[3] || '').split(/[,/·]/).map(function(p) { return p.trim(); }).filter(Boolean).forEach(function(p) {
+        var n = normPart(p);
+        if (VALID[n] && parts.indexOf(n) < 0) parts.push(n);
+      });
+      return {
+        row: it.id, name: norm(c[0]), addr: norm(c[1]), course: norm(c[2]), parts: parts, raw: c[3],
+        hot: norm(s.res_hot || c[5] || ''), cold: norm(s.res_cold || c[6] || ''),
+        kind: parts.indexOf('신규') > -1 ? '신규' : '변경',
+        invalid: !parts.length, err: parts.length ? '' : '구분 인식 실패'
+      };
+    });
+  }
+  function scopeApplyRow(it, r) {
+    if (r.kind !== '신규') return processRow(r);   /* 변경 — 일괄입력과 똑같이 점포코드로 찾아 적용 */
+    if (r.invalid) return Promise.resolve(fail(r, r.err));
+    if (!it.branchId) return Promise.resolve(fail(r, '요청에 거래처 ID 없음 — 수동 확인'));
+    if (!r.hot) return Promise.resolve(fail(r, 'SCOPE 결과에 상온코드 없음 — 수동 확인'));
+    return getForm(it.branchId).then(function(form) {
+      var curH = getVal(form, 'woolinClientCode') || '', curC = getVal(form, 'eyClientCode') || '';
+      if (curH || curC) {
+        if (curH === r.hot && curC === r.cold) return skip(r, '이미 등록됨 (점포코드 일치)');
+        return fail(r, '점포코드가 이미 있음(' + curH + (curC ? '/' + curC : '') + ') — 수동 확인');
+      }
+      setVal(form, 'woolinClientCode', r.hot);
+      setVal(form, 'eyClientCode', r.cold);
+      var msg = '상온 ' + r.hot + (r.cold ? ' · 저온 ' + r.cold : '');
+      if (r.course) {   /* 우린담당은 물류승인 때 이미 들어가 있다. 값이 있을 때만 같이 맞춘다 (빈 값으로 지우지 않음) */
+        setVal(form, 'woolinDriver', r.course);
+        setVal(form, 'deliveryType', r.course === '스낵택배' ? '택배' : '방문');
+        msg += ' · 배송담당 ' + r.course;
+      }
+      return postForm(form).then(function() { okk(r, msg + ' (거래처 #' + it.branchId + ')'); });
+    });
+  }
+  function scopeBarLoad() {
+    var bar = document.getElementById('__wpScopeBar');
+    if (!bar) return;
+    api({ e: 'scope_list', wait: '1' }).then(function(j) {
+      var w = (j && j.items) || [];
+      if (!w.length) { bar.innerHTML = ''; return; }
+      bar.innerHTML = '<div style="margin:0 0 10px;padding:10px 14px;border:1px solid #93c5fd;background:#eff6ff;border-radius:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '<b style="color:#1e3a8a">SCOPE 시너지 반영 완료 · 위펀오피스 적용 대기 ' + w.length + '건</b>' +
+        '<button class="wp-btn pri" id="__wpScopeApply" style="padding:7px 14px">위펀오피스에 적용</button>' +
+        '<span style="color:#64748b;font-size:12px">「배송정보 일괄입력」과 같은 규칙으로 적용합니다. 담당자 · 피킹방법 변경은 위펀오피스 반영 없음.</span></div>';
+      document.getElementById('__wpScopeApply').onclick = function() { scopeApplyAll(w); };
+    }).catch(function() { bar.innerHTML = ''; });
+  }
+  function scopeApplyAll(w) {
+    var btn = document.getElementById('__wpScopeApply'), logEl = document.getElementById('__wpScopeLog');
+    if (!btn || btn.disabled || !logEl) return;
+    if (!confirm('SCOPE에서 시너지 반영이 끝난 ' + w.length + '건을 위펀오피스에 적용합니다.\n\n진행할까요?')) return;
+    btn.disabled = true;
+    logEl.style.display = '';
+    logEl.innerHTML = '';
+    var since = ymdOf(new Date(kstDate().getTime() - 120 * 86400000));
+    var saveB = BLOG, saveR = results, me = (REQ && REQ.name) || '';
+    BLOG = logEl;
+    results = [];
+    var nOk = 0, nNg = 0, nSkip = 0;
+    function restore() { BLOG = saveB; results = saveR; btn.disabled = false; }
+    api({ e: 'list', status: '완료', from: since, to: todayStr() }).then(function(j) {
+      var by = {};
+      ((j && j.items) || []).forEach(function(it) { by[it.id] = it; });
+      var chain = Promise.resolve();
+      w.forEach(function(s) {
+        chain = chain.then(function() {
+          var it = by[s.id];
+          if (!it) { nNg++; blog('❌ ' + esc(s.id) + ' — 요청을 찾지 못함(최근 120일 밖) — 수동 확인'); return; }
+          return api({ e: 'scope_claim', id: s.id, admin: me }).then(function(c) {
+            if (!c || !c.got) { nSkip++; blog('⏭️ ' + esc(it.branchName || s.id) + ' — 다른 관리자가 적용 중이거나 이미 적용됨'); return; }
+            var n0 = results.length;
+            return scopeRowOf(it, s).then(function(r) {
+              return scopeApplyRow(it, r);
+            }).then(function() {
+              var last = results.length > n0 ? results[results.length - 1] : null;
+              var good = !!last && (last[3] === '성공' || last[3] === '스킵');
+              if (good) { if (last[3] === '성공') nOk++; else nSkip++; } else { nNg++; }
+              return api({ e: 'scope_applied', id: s.id, ok: good ? '1' : '0', admin: me });
+            }, function(err) {
+              nNg++;
+              blog('❌ ' + esc(it.branchName || s.id) + ' — ' + esc((err && err.message) || err));
+              return api({ e: 'scope_applied', id: s.id, ok: '0', admin: me });
+            });
+          });
+        });
+      });
+      return chain;
+    }).then(function() {
+      restore();
+      toast('위펀오피스 적용 — 성공 ' + nOk + ' · 건너뜀 ' + nSkip + ' · 실패 ' + nNg, nNg ? '#b45309' : '#0a7d47');
+      scopeBarLoad();
+    }).catch(function(e) {
+      restore();
+      alert('위펀오피스 적용 중 오류: ' + ((e && e.message) || e) + '\n\n적용하지 못한 건은 적용 대기에 그대로 남습니다.');
+      scopeBarLoad();
+    });
+  }
+
   function renderReqTable(elId, items, admin, opt) {
     opt = opt || {};
     var cn = !!opt.custNotice;
@@ -5381,11 +5525,11 @@ document.getElementById('__wpSave').onclick = function() {
       /* 코드전달 대상(시너지) 완료건은 전달 여부를 눈에 보이게 — 놓친 건이 목록에서 티나게 */
       var sentInfo = '';
       if (admin && opt.codeSent && it.status === '완료' && (codeTarget(it) || it.action === '수기피킹')) {
-        sentInfo = it.sent ?
+        sentInfo = (it.sent ?
           ('<div style="font-size:11.5px;color:#0a7d47;margin-top:3px">📤 전달 ' + esc(it.sent) + ' <button class="wp-act __wpUnsent" data-id="' + esc(it.id) + '" style="height:21px;font-size:11px;padding:0 6px;margin:0 0 0 3px;border-color:#cbd5e1;color:#94a3b8">취소</button></div>') :
           ((dayGap(d1Of(it)) > 0) ?
             ('<div style="font-size:11.5px;color:#3730A3;margin-top:3px;font-weight:700">🗓 예약 · ' + esc(d1Of(it)) + '부터 (D-' + dayGap(d1Of(it)) + ')</div>') :
-            '<div style="font-size:11.5px;color:#b45309;margin-top:3px;font-weight:700">⚠ 코드 미전달</div>');
+            '<div style="font-size:11.5px;color:#b45309;margin-top:3px;font-weight:700">⚠ 코드 미전달</div>')) + (it.action !== '수기피킹' ? '<div class="__wpScope" data-id="' + esc(it.id) + '" style="font-size:11.5px"></div>' : '');
       }
       var last;
       if (admin) {
@@ -5465,7 +5609,12 @@ document.getElementById('__wpSave').onclick = function() {
         if (!it || b.disabled) return;
         if (!confirm('[전달취소] ' + (it.branchName || '') + '\n\n미전달 목록으로 되돌립니다. 다음 코드전달 엑셀에 다시 담깁니다.\n진행할까요?')) return;
         b.disabled = true;
-        api({ e: 'sent', ids: it.id, val: '' }).then(function() {
+        api({ e: 'sent', ids: it.id, val: '' }).then(function(j) {
+          if (j && j.blocked && j.blocked.length) {   /* SCOPE 가 받은 건 — 엑셀로 다시 가면 두 번 반영되므로 워커가 막는다 */
+            b.disabled = false;
+            alert('SCOPE로 넘어간 건이라 전달취소하지 않았습니다.\n시너지 반영은 SCOPE에서 진행됩니다.');
+            return;
+          }
           _pendCache = { n: 0, t: 0 };
           toast('전달취소됨 · 미전달 목록으로 돌아갑니다', '#b45309');
           try { viewReview(); } catch (_ue) {}
@@ -5532,6 +5681,7 @@ document.getElementById('__wpSave').onclick = function() {
     });
     if (admin) dvBadges(box, items); /* 주기변경·일정 건 방문/택배 뱃지 (대기 건만) */
     if (admin) aijBadges(box, items); /* AI 판단 표시 (대기 중인 배송요청 5종) */
+    if (admin && opt.codeSent) scopeBadges(box, items); /* SCOPE 연결 상태 (시너지 변경 · 켜졌을 때만 보임) */
   }
 
   /* ---- 배송방법(방문/택배) 조회 — 서비스 정보수정 페이지에서 읽음. 3일 캐시 ---- */
