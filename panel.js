@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261216-1902';
+  var PANEL_BUILD = '20261221-1631';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -11483,7 +11483,7 @@ document.getElementById('__wpSave').onclick = function() {
     DD.paused = true;   /* 이전 날짜 이어받기는 잠시 멈춘다 */
     ddLoadOrder(id).then(function(o) {
       DD.ord = o;
-      DD.kind = 'item'; DD.ret = ''; DD.retT = 0;
+      DD.kind = 'item'; DD.ret = ''; DD.retT = 0; DD.rs = '';
       ddRenderOrders();
       ddRenderOrder();
     }).catch(function(e) {
@@ -11535,9 +11535,9 @@ document.getElementById('__wpSave').onclick = function() {
         '<span style="font-size:11.5px;color:#94A3B8;flex-basis:100%">회수 필요 = 상품을 다시 가져와야 함 · 증정 = 상품은 고객사가 그대로 쓰거나 처리 · 해당 없음 = 상품이 애초에 안 감(미출/누락)</span></div>') +
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #E2E8F0">' +
       '<span style="font-weight:700;font-size:13.5px">사유</span><select id="__wpDxRs" class="wp-inp" style="width:150px">' +
-      (isAdd ? DD_ADD_REASONS : DD_REASONS).map(function(r) { return '<option>' + esc(r) + '</option>'; }).join('') + '</select>' +
-      (DD.kind === 'item' ? '<span style="font-weight:700;font-size:13.5px" title="풀필(시너지) 반품 전표에 들어가는 구분입니다">반품구분</span><select id="__wpDxSc" class="wp-inp" style="width:118px" title="풀필(시너지) 반품 전표에 들어가는 구분입니다">' +
-        DD_SYNCODES.map(function(c) { return '<option value="' + c[0] + '">' + esc(c[1]) + '</option>'; }).join('') + '</select>' : '') +
+      (isAdd ? DD_ADD_REASONS : DD_REASONS).map(function(r) { return '<option' + (!isAdd && DD.rs === r ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('') + '</select>' +
+      (DD.kind === 'item' ? '<span id="__wpDxScW" style="display:' + (ddIsExp() ? 'none' : 'inline-flex') + ';gap:8px;align-items:center"><span style="font-weight:700;font-size:13.5px" title="풀필(시너지) 반품 전표에 들어가는 구분입니다">반품구분</span><select id="__wpDxSc" class="wp-inp" style="width:118px" title="풀필(시너지) 반품 전표에 들어가는 구분입니다">' +
+        DD_SYNCODES.map(function(c) { return '<option value="' + c[0] + '">' + esc(c[1]) + '</option>'; }).join('') + '</select></span>' : '') +
       '<input id="__wpDxMemo" class="wp-inp" style="flex:1;min-width:260px" placeholder="비고 (예: 11/12 배송 누락으로 재배송 건)">' +
       '<span style="font-size:13.5px;white-space:nowrap">' + (isAdd ? '추가액' : '차감액') + ' <b id="__wpDxSum" style="font-size:16px;color:' + (isAdd ? '#1D4ED8' : '#B91C1C') + '">₩0</b> <span id="__wpDxAfter" style="font-size:12px;color:#64748B"></span></span>' +
       '<button id="__wpDxSub" class="wp-btn ok"' + (isAdd ? ' style="background:#1D4ED8"' : '') + '>' + (isAdd ? '추가 요청 접수' : '차감 요청 접수') + '</button></div></div>';
@@ -11575,7 +11575,15 @@ document.getElementById('__wpSave').onclick = function() {
         var m = document.getElementById('__wpDxRetM'); if (m) { m.textContent = want ? '' : '— 하나를 골라야 접수됩니다'; m.style.color = '#B91C1C'; m.style.fontWeight = '700'; }
       }
     }
-    if (rsEl) { rsEl.onchange = function() { if (scEl && !scEl.getAttribute('data-t')) { scEl.value = ddSynDefault(rsEl.value); } retAuto(); }; }
+    if (rsEl && !isAdd) { DD.rs = rsEl.value; }
+    if (rsEl) { rsEl.onchange = function() {
+      var wasExp = ddIsExp();
+      if (!isAdd) { DD.rs = rsEl.value; }
+      if (scEl && !scEl.getAttribute('data-t')) { scEl.value = ddSynDefault(rsEl.value); }
+      var scW = document.getElementById('__wpDxScW'); if (scW) { scW.style.display = ddIsExp() ? 'none' : 'inline-flex'; }
+      retAuto();
+      if (wasExp !== ddIsExp()) { ddRenderBody(); }   /* 유통기한 경과 ↔ 다른 사유: 품목표를 바꾼다 */
+    }; }
     retAuto();
     ddRenderBody();
     document.getElementById('__wpDxSub').onclick = ddSubmit;
@@ -11585,6 +11593,7 @@ document.getElementById('__wpSave').onclick = function() {
     var o = DD.ord, b = document.getElementById('__wpDxBody');
     if (!o || !b) { return; }
     var live = o.items.filter(function(it) { return !it.unreleased; });
+    if (ddIsExp()) { ddRenderExpBody(b); ddCalc(); return; }
     if (DD.kind === 'item') {
       var h = '<div class="wp-scroll" style="max-height:calc(100vh - 520px);min-height:190px;flex:none"><table class="wp-tbl wp-cmp"><thead><tr><th style="width:34px"><input type="checkbox" id="__wpDxAll"></th><th>상품</th><th style="width:76px">출고기준</th><th style="width:54px;text-align:right">주문</th><th style="width:58px;text-align:right">기미출</th><th style="width:54px;text-align:right">남음</th><th style="width:104px;text-align:right">금액</th><th style="width:150px">차감수량</th><th style="width:104px;text-align:right">차감액</th></tr></thead><tbody>';
       live.forEach(function(it, i) {
@@ -11653,6 +11662,7 @@ document.getElementById('__wpSave').onclick = function() {
   function ddCollect() {
     var o = DD.ord;
     var live = o.items.filter(function(it) { return !it.unreleased; });
+    if (ddIsExp()) { return ddCollectExp(); }
     if (DD.kind === 'item') {
       var picks = [], tot = { amount: 0, supply: 0, vat: 0 };
       [].forEach.call(document.querySelectorAll('#__wpDxBody .__wpDxChk'), function(c) {
@@ -11723,12 +11733,13 @@ document.getElementById('__wpSave').onclick = function() {
     if (o.preShip && DD.kind !== 'amount') { alert('출고 전 명세서입니다 — 품목 미출·0원처리·금액 추가는 출고완료 후에 접수하세요.'); return; }
     if (DD.kind === 'zero' && !c.amt.amount) { alert('남은 품목이 없습니다 — 이미 전부 미출된 명세서입니다.'); return; }
     var scSel = document.getElementById('__wpDxSc');
-    var sc = (DD.kind === 'item' && scSel) ? scSel.value : '';
+    var sc = (DD.kind === 'item' && scSel && !ddIsExp()) ? scSel.value : '';
     var isAdd = DD.kind === 'add';
     var detail = ddDetail(o, DD.kind, c.picks, c.amt, reason, memo, sc, isAdd ? '' : DD.ret, c.nm);
     var msg = '[' + (isAdd ? '금액 추가' : '상품 차감') + ' 접수]\n' + (o.branch || '') + ' · 배송일 ' + (o.date || '') + ' · 명세서 ' + o.id + '\n' +
       DD_KINDS[DD.kind] + ' · ' + reason + (sc ? ' · 반품구분 ' + ddSynLabel(sc) : '') + (isAdd ? ' · 추가액 +' + ddWon(c.amt.amount) + ' (' + c.nm + ')' : ' · 차감액 ' + ddWon(c.amt.amount) + ' · 고객사 처리 ' + ddRetLabel(DD.ret)) +
       (c.picks.length ? '\n' + c.picks.map(function(p) { return ' - ' + p.name + ' × ' + (p.ea ? '낱개 ' : '') + p.q; }).join('\n') : '') +
+      (ddIsExp() ? '\n\n유통기한 경과 — 이 명세서(' + o.id + ')에 낱개로 차감합니다. 시너지·WMS에는 안 갑니다(오피스 정산용).' : '') +
       '\n\n접수할까요? (큐레이션팀 승인 시 오피스에 반영)';
     if (!confirm(msg)) { return; }
     var btn = document.getElementById('__wpDxSub');
@@ -11883,6 +11894,133 @@ document.getElementById('__wpSave').onclick = function() {
     }).catch(function(e) { box.innerHTML = '<div style="color:#b00;padding:10px">' + esc((e && e.message) || e) + '</div>'; });
   }
 
+  /* ---- 차감 처리 목록 수량을 EA(낱개)로 (26.12.21 큐레이션 심윤보 요청) ----
+     요청에는 주문단위 수량(묶음 개수)이 저장돼 있다 — 명세서를 읽어 그 줄의 'N개 묶음'을 곱해 EA로 보여준다.
+     낱개로 접수한 줄(EA 표시)과 유통기한 경과(EXP)는 이미 EA라 그대로. 명세서는 한 번만 읽고 기억한다. */
+  var DD_UNIT = {};
+  function ddEaHtml(order, x) {
+    if (x.ea || x.oiid === 'EXP') { return '<b>' + x.q + 'EA</b>'; }
+    var u = DD_UNIT[order] && DD_UNIT[order][x.oiid];
+    if (u) { return '<b>' + (x.q * u) + 'EA</b>' + (u > 1 ? ' <span style="color:#94A3B8">(' + u + '개 묶음 × ' + x.q + ')</span>' : ''); }
+    return '<span class="__wpDrEa" data-o="' + esc(order) + '" data-oi="' + esc(x.oiid) + '" data-q="' + x.q + '"><b>' + x.q + '</b> <span style="color:#94A3B8">주문단위</span></span>';
+  }
+  function ddFillEa(box) {
+    var els = [].slice.call(box.querySelectorAll('.__wpDrEa'));
+    var ids = [];
+    els.forEach(function(e) { var o = e.getAttribute('data-o'); if (/^\d+$/.test(o) && !DD_UNIT[o] && ids.indexOf(o) < 0) { ids.push(o); } });
+    function paint() {
+      [].forEach.call(box.querySelectorAll('.__wpDrEa'), function(e) {
+        var m = DD_UNIT[e.getAttribute('data-o')]; if (!m) { return; }
+        var u = m[e.getAttribute('data-oi')]; if (!u) { return; }
+        var q = +e.getAttribute('data-q');
+        e.innerHTML = '<b>' + (q * u) + 'EA</b>' + (u > 1 ? ' <span style="color:#94A3B8">(' + u + '개 묶음 × ' + q + ')</span>' : '');
+        e.classList.remove('__wpDrEa');
+      });
+    }
+    paint();
+    var i = 0;
+    function next() {
+      if (i >= ids.length) { return Promise.resolve(); }
+      var id = ids[i++];
+      return ddLoadOrder(id).then(function(o) {
+        var m = {}; o.items.forEach(function(it) { m[it.oiid] = it.unit || 1; }); DD_UNIT[id] = m;
+      }, function() { DD_UNIT[id] = DD_UNIT[id] || null; }).then(function() { paint(); return next(); });
+    }
+    next(); next(); next();   /* 3개씩 */
+  }
+
+  /* ---- 유통기한 경과 차감 (26.12.21 큐레이션 심윤보와 정리) ----
+     유통기한 지난 상품은 언제 나간 건지 명세서로 특정할 수 없다 → 이 거래처에 최근 명세서들로 나간 품목을 모아 검색해서 고르고,
+     지금 고른(직전) 명세서에 낱개로 차감한다(추가정산 등록 → 미출 → 삭제, 기존 낱개 미출과 같은 길).
+     오직 오피스(거래처 정산) 반영용 — 시너지·WMS로는 안 보낸다. 요청 품목 칸의 주문품목id 자리는 'EXP'. */
+  function ddIsExp() { return DD.kind === 'item' && DD.rs === '유통기한 경과'; }
+  var DD_HIST_N = 12;   /* 최근 명세서 몇 건까지 볼지 */
+  function ddLoadHist(o) {
+    var key = o.id;
+    if (DD.hist && DD.hist.key === key) { return; }
+    DD.hist = { key: key, loading: true, items: [], n: 0, from: '', to: '' };
+    var src = (DD.orders || []).filter(function(x) { return x.id !== o.id && !/주문취소|승인대기|작업중|출고대기/.test(x.status || '') && (!o.date || !x.date || x.date <= o.date); });
+    src.sort(function(a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var ids = [o.id].concat(src.slice(0, DD_HIST_N - 1).map(function(x) { return x.id; }));
+    var got = [o], i = 0, H = DD.hist;
+    function next() {
+      if (i >= ids.length) { return Promise.resolve(); }
+      var id = ids[i++];
+      if (id === o.id) { return next(); }
+      return ddLoadOrder(id).then(function(x) { got.push(x); }, function() {}).then(next);
+    }
+    Promise.all([next(), next(), next()]).then(function() {
+      if (DD.hist !== H) { return; }
+      var map = {};
+      got.forEach(function(od) {
+        od.items.forEach(function(it) {
+          if (it.unreleased || !it.barcode || it.qty <= 0) { return; }
+          var price = it.eaPrice || ((it.qty && it.unit) ? Math.round((it.supply + it.vat) / (it.qty * it.unit)) : 0);
+          var m = map[it.barcode];
+          if (!m) { m = map[it.barcode] = { barcode: it.barcode, name: it.name, code: it.code, crit: it.crit, unit: it.unit, taxfree: it.taxfree, price: price, last: od.date || '', n: 0, ords: {} }; }
+          else if ((od.date || '') > m.last) { m.last = od.date || ''; m.name = it.name; m.price = price || m.price; m.unit = it.unit; m.crit = it.crit; }
+          if (!m.price) { m.price = price; }
+          if (!m.ords[od.id]) { m.ords[od.id] = 1; m.n++; }
+        });
+      });
+      var items = Object.keys(map).map(function(k) { return map[k]; }).filter(function(m) { return m.price > 0; });
+      items.sort(function(a, b) { return String(b.last).localeCompare(String(a.last)) || String(a.name).localeCompare(String(b.name)); });
+      var ds = got.map(function(x) { return x.date || ''; }).filter(Boolean).sort();
+      H.items = items; H.n = got.length; H.from = ds[0] || ''; H.to = ds[ds.length - 1] || ''; H.loading = false;
+      if (DD.ord && DD.ord.id === key && ddIsExp()) { ddRenderBody(); }
+    });
+  }
+  function ddRenderExpBody(b) {
+    var o = DD.ord;
+    ddLoadHist(o);
+    var H = DD.hist;
+    if (H.loading) { b.innerHTML = '<div style="padding:14px;color:#0369A1;font-size:13px">⏳ 이 거래처 최근 명세서(최대 ' + DD_HIST_N + '건) 품목을 모으는 중…</div>'; return; }
+    var h = '<div style="padding:7px 10px;margin-bottom:8px;border-radius:6px;background:#F0F9FF;color:#075985;font-size:12.5px;line-height:1.6">' +
+      '<b>유통기한 경과</b> — 이 거래처에 최근 명세서 <b>' + H.n + '건</b>(' + esc(H.from) + ' ~ ' + esc(H.to) + ')으로 나간 품목 ' + H.items.length + '개입니다. ' +
+      '고른 품목은 지금 명세서(<b>' + esc(o.id) + '</b>)에 <b>낱개(EA)</b>로 차감됩니다. 시너지·WMS로는 안 갑니다(오피스 정산용).</div>' +
+      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input id="__wpDxHq" class="wp-inp" style="width:280px" placeholder="품목명 · 바코드 · 상품코드 검색"><span id="__wpDxHn" style="font-size:12px;color:#64748B"></span></div>' +
+      '<div class="wp-scroll" style="max-height:calc(100vh - 580px);min-height:190px;flex:none"><table class="wp-tbl wp-cmp"><thead><tr><th style="width:34px"></th><th>상품</th><th style="width:76px">출고기준</th><th style="width:96px">최근 배송일</th><th style="width:70px;text-align:right">명세서</th><th style="width:84px;text-align:right">낱개 단가</th><th style="width:104px">차감수량(EA)</th><th style="width:96px;text-align:right">차감액</th></tr></thead><tbody>';
+    if (!H.items.length) { h += '<tr><td colspan="8" style="padding:14px;color:#64748B">최근 명세서에 바코드 있는 품목이 없습니다.</td></tr>'; }
+    H.items.forEach(function(m, i) {
+      h += '<tr class="__wpDxHr" data-k="' + esc((m.name + ' ' + m.barcode + ' ' + m.code).toLowerCase().replace(/\s+/g, '')) + '"><td><input type="checkbox" class="__wpDxHc" data-i="' + i + '"></td>' +
+        '<td style="white-space:normal"><b>' + esc(m.name) + '</b>' + (m.taxfree ? ' <span class="wp-pill" style="background:#FEF3C7;color:#92400E;height:19px">면세</span>' : '') +
+        ' <span style="font-size:11px;color:#94A3B8">' + esc(m.code) + ' · ' + esc(m.barcode) + (m.unit > 1 ? ' · ' + m.unit + '개 묶음' : '') + '</span></td>' +
+        '<td>' + esc(m.crit) + '</td><td>' + esc(m.last) + '</td><td style="text-align:right">' + m.n + '건</td>' +
+        '<td style="text-align:right">' + ddWon(m.price) + '</td>' +
+        '<td><input type="number" class="wp-inp __wpDxHqn" data-i="' + i + '" min="1" value="1" style="width:72px;height:27px;font-size:13.5px"></td>' +
+        '<td style="text-align:right;font-weight:700;color:#B91C1C" class="__wpDxHa" data-i="' + i + '">-</td></tr>';
+    });
+    b.innerHTML = h + '</tbody></table></div>';
+    var q = document.getElementById('__wpDxHq');
+    function filt() {
+      var kw = String(q.value || '').toLowerCase().replace(/\s+/g, ''), n = 0;
+      [].forEach.call(b.querySelectorAll('.__wpDxHr'), function(r) {
+        var on = !kw || r.getAttribute('data-k').indexOf(kw) >= 0 || (r.querySelector('.__wpDxHc') || {}).checked;
+        r.style.display = on ? '' : 'none'; if (on) { n++; }
+      });
+      var hn = document.getElementById('__wpDxHn'); if (hn) { hn.textContent = kw ? n + '개 보임 (체크한 품목은 계속 보임)' : ''; }
+    }
+    q.oninput = filt;
+    [].forEach.call(b.querySelectorAll('.__wpDxHc,.__wpDxHqn'), function(x) { x.oninput = ddCalc; x.onchange = ddCalc; });
+  }
+  function ddCollectExp() {
+    var H = DD.hist || { items: [] };
+    var picks = [], tot = { amount: 0, supply: 0, vat: 0 };
+    [].forEach.call(document.querySelectorAll('#__wpDxBody .__wpDxHc'), function(c) {
+      var i = +c.getAttribute('data-i'), m = H.items[i];
+      var qi = document.querySelector('#__wpDxBody .__wpDxHqn[data-i="' + i + '"]');
+      var cell = document.querySelector('#__wpDxBody .__wpDxHa[data-i="' + i + '"]');
+      var n = Math.max(0, ddNum(qi && qi.value));
+      if (!m || !c.checked || n <= 0) { if (cell) { cell.textContent = '-'; } return; }
+      var v = m.taxfree ? 0 : Math.trunc(m.price / 11) * n;
+      var p = { amount: m.price * n, supply: m.price * n - v, vat: v };
+      if (cell) { cell.textContent = ddWon(p.amount); }
+      tot.amount += p.amount; tot.supply += p.supply; tot.vat += p.vat;
+      picks.push({ oiid: 'EXP', name: m.name, q: n, supply: p.supply, vat: p.vat, code: m.code, barcode: m.barcode, ea: true });
+    });
+    return { picks: picks, amt: tot };
+  }
+
   function ddRenderRev(items) {
     var box = document.getElementById('__wpDrList');
     DD.revItems = items || [];
@@ -11899,7 +12037,7 @@ document.getElementById('__wpSave').onclick = function() {
     items.forEach(function(it) {
       map[it.id] = it;
       var d = ddParse(it.detail);
-      var body = d.kind === 'item' ? d.items.map(function(x) { return esc(x.name) + ' × ' + (x.ea ? '낱개 ' : '') + '<b>' + x.q + '</b>'; }).join('<br>') :
+      var body = d.kind === 'item' ? d.items.map(function(x) { return esc(x.name) + ' × ' + ddEaHtml(d.order, x); }).join('<br>') :
         ((d.kind === 'amount' || d.kind === 'add') && d.amt ? (d.kind === 'add' ? '<b>' + esc(d.nm || '추가정산') + '</b> · ' : '') + '공급가 ' + ddWon(d.amt.supply) + ' / 세액 ' + ddWon(d.amt.vat) : '명세서 전체 미출');
       var act;
       if (it.status === '대기') {
@@ -11924,6 +12062,7 @@ document.getElementById('__wpSave').onclick = function() {
         '<td>' + act + '</td></tr>';
     });
     box.innerHTML = h + '</tbody></table>';
+    ddFillEa(box);
     [].forEach.call(box.querySelectorAll('.__wpDrOk'), function(b) { b.onclick = function() { ddApprove(map[b.getAttribute('data-id')], b); }; });
     [].forEach.call(box.querySelectorAll('.__wpDrSyn'), function(b) {
       b.onclick = function() {
@@ -11959,6 +12098,7 @@ document.getElementById('__wpSave').onclick = function() {
   function ddSynLines(plan, it) {
     var d = ddParse(it.detail);
     if (d.kind !== 'item') { return []; }
+    if (d.reason === '유통기한 경과') { return []; }   /* 유통기한 경과는 오피스(거래처 정산)만 — 시너지·WMS 안 탐 (26.12.21 큐레이션 심윤보) */
     var byId = {}, tot = {};
     plan.o.items.forEach(function(x) {
       if (x.unreleased) { return; }
@@ -12016,6 +12156,13 @@ document.getElementById('__wpSave').onclick = function() {
       if (o.noPerm && d.kind !== 'amount' && d.kind !== 'add') { throw new Error('지금 로그인한 오피스 계정에는 미출 권한이 없습니다 ([미출] 버튼이 안 보이는 계정).\n미출 권한이 있는 계정으로 오피스에 로그인한 뒤 다시 승인하세요.'); }
       if (d.kind === 'item') {
         d.items.forEach(function(p) {
+          if (p.oiid === 'EXP') {   /* 유통기한 경과(26.12.21) — 이 거래처에 예전에 나간 품목을 이 명세서에 낱개로 차감 (추가정산 등록 → 미출 → 삭제) */
+            if (!o.serviceId || !p.barcode) { skip.push(p.name + ' — 낱개 차감에 필요한 지점 번호·바코드를 못 읽음'); return; }
+            var xp = (p.hasAmt && p.q) ? Math.round((p.supply + p.vat) / p.q) : 0;
+            if (!xp) { skip.push(p.name + ' — 낱개 단가를 못 읽음'); return; }
+            steps.push({ t: 'ea', oiid: '', barcode: p.barcode, q: p.q, name: p.name, amt: xp * p.q, price: xp, sid: o.serviceId, exp: true });
+            return;
+          }
           var x = byId[p.oiid];
           if (!x) { skip.push(p.name + ' — 명세서에 없음'); return; }
           if (!x.canMinus) { skip.push(p.name + ' — 미출 버튼 없음'); return; }
@@ -12175,7 +12322,7 @@ document.getElementById('__wpSave').onclick = function() {
       o2.items.forEach(function(x) { if (!x.unreleased) { after[x.oiid] = x.remain; afterEA[x.oiid] = x.remainEA; } });
       plan.steps.forEach(function(s) {
         if (s.t === 'minus' && !(after[s.oiid] <= before[s.oiid] - s.q)) { bad.push(s.name + ' 미출 확인 안 됨'); }
-        if (s.t === 'ea' && !(afterEA[s.oiid] <= beforeEA[s.oiid] - s.q)) { bad.push(s.name + ' 낱개 미출 확인 안 됨'); }
+        if (s.t === 'ea' && !s.exp && !(afterEA[s.oiid] <= beforeEA[s.oiid] - s.q)) { bad.push(s.name + ' 낱개 미출 확인 안 됨'); }
         if (s.t === 'discount' && o2.dc.amount !== s.amount) { bad.push('금액조정 확인 안 됨 (현재 ' + ddWon(o2.dc.amount) + ')'); }
         if (s.t === 'add') {
           var nw = o2.items.filter(function(x) { return !plan.o.items.some(function(y) { return y.oiid === x.oiid; }); });
@@ -12202,7 +12349,8 @@ document.getElementById('__wpSave').onclick = function() {
       var synL = ddSynLines(plan, it);
       var synP = { syn: JSON.stringify(synL) };
       btn.textContent = '시너지 확인 중…';
-      return (plan.d.kind === 'add' ? Promise.resolve('') : ddSynPlan(it, synL)).then(function(synTxt) {   /* 금액 추가는 시너지와 상관없음 */
+      var isExp = plan.d.kind === 'item' && plan.d.reason === '유통기한 경과';
+      return (plan.d.kind === 'add' ? Promise.resolve('') : (isExp ? Promise.resolve('\n\n시너지(풀필) 차감:\n · 대상 아님 — 유통기한 경과는 오피스(거래처 정산)만 반영') : ddSynPlan(it, synL))).then(function(synTxt) {   /* 금액 추가는 시너지와 상관없음 */
       var msg = '[' + (plan.d.kind === 'add' ? '금액 추가' : '상품 차감') + ' 승인 · 오피스 반영]\n' + (plan.o.branch || it.branchName || '') + '\n명세서 ' + plan.o.id + ' · 배송일 ' + (plan.o.date || '') +
         ' · 현재 ' + ddWon(plan.o.supply + plan.o.vat) + '\n\n오피스에 보낼 작업:\n' + plan.steps.map(function(s) { return ' · ' + ddStepText(s); }).join('\n') +
         (plan.skip.length ? '\n\n참고:\n' + plan.skip.map(function(s) { return ' - ' + s; }).join('\n') : '') +
