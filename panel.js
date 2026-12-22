@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261222-1453';
+  var PANEL_BUILD = '20261222-1525';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -3003,7 +3003,7 @@ document.getElementById('__wpSave').onclick = function() {
     var edit = !!admin && it.status === '대기';
     var cdt = cmDateOf(it.detail), late = it.status === '대기' && cmLate(cdt);
     var h = '<div style="font-size:12px;color:#64748b;margin-bottom:4px">' + head.map(function(l) { return esc(l); }).join(' · ') + '</div>' +
-      (late ? '<div style="display:inline-block;margin:0 0 5px;padding:2px 8px;border-radius:5px;background:#FEE2E2;color:#B91C1C;font-size:12px;font-weight:800">⛔ 발주 마감 지남 (' + esc(cmDeadline(cdt)) + ') — 배송일을 고쳐 [수정승인]하거나 반려</div>' : (it.status === '대기' && cdt ? '<div style="font-size:11.5px;color:#64748b;margin-bottom:4px">발주 마감 ' + esc(cmDeadline(cdt)) + '</div>' : '')) +
+      (late ? '<div style="display:inline-block;margin:0 0 5px;padding:2px 8px;border-radius:5px;background:#FEE2E2;color:#B91C1C;font-size:12px;font-weight:800">⛔ 발주 마감 지남 (' + esc(cmDeadline(cdt)) + ') — 물류팀 판단으로 승인 가능</div>' : (it.status === '대기' && cdt ? '<div style="font-size:11.5px;color:#64748b;margin-bottom:4px">발주 마감 ' + esc(cmDeadline(cdt)) + '</div>' : '')) +
       '<table style="width:auto;max-width:100%;border-collapse:collapse;font-size:12.5px;table-layout:auto">' +
       ls.map(function(x, i) {
         var mc = x.mode === '직송' ? '#0284C7' : (x.mode === '풀필' ? '#16A34A' : '#B91C1C');
@@ -6462,7 +6462,7 @@ document.getElementById('__wpSave').onclick = function() {
       var cmL = cmLines(it.detail), cmNo = cmL.filter(function(x) { return !x.mode; });
       if (cmNo.length) { alert('출고 구분이 없는 품목이 있습니다 — 요청내용 칸에서 풀필 출고 / 직송을 먼저 골라 주세요.\n\n· ' + cmNo.map(function(x) { return x.name; }).join('\n· ')); return; }
       var cmD = cmDateOf(it.detail);
-      if (cmLate(cmD)) { alert('⛔ 발주 마감이 지난 요청입니다.\n\n배송일 ' + cmD + ' · 발주 마감 ' + cmDeadline(cmD) + ' (2영업일 전 14시)\n지금 시너지 발주를 넣으면 매입처가 배송일 전에 입고할 수 없습니다.\n\n[수정승인]으로 배송일을 고치거나 반려해 주세요.'); return; }
+      if (cmLate(cmD) && !confirm('⛔ 발주 마감이 지난 요청입니다.\n\n배송일 ' + cmD + ' · 발주 마감 ' + cmDeadline(cmD) + ' (2영업일 전 14시)\n매입처가 배송일 전에 입고하지 못할 수 있습니다.\n\n물류팀 판단으로 그래도 승인할까요?')) { return; }
     }
     var dtq = (it.action === '배송시간문의');
     /* 배송주기변경은 승인하는 순간 오피스에 반영된다 → 반영 희망일이 남았으면 그날 승인해야 한다 */
