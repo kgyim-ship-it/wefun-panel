@@ -6119,7 +6119,8 @@ document.getElementById('__wpSave').onclick = function() {
     if (om === '(없음)') om = '';
     var same = om.trim() === nm.trim();
     function br(x) { return esc(x).replace(/\n/g, '<br>'); }
-    return '<div style="border:2px solid #F59E0B;background:#FFFBEB;border-radius:8px;padding:8px 10px;margin-bottom:6px">' +
+    /* 상자는 내용 길이만큼만 — 요청내용 칸 전체로 늘어나지 않게 (26.12.22) */
+    return '<div style="display:inline-block;max-width:100%;box-sizing:border-box;vertical-align:top;border:2px solid #F59E0B;background:#FFFBEB;border-radius:8px;padding:6px 10px;margin-bottom:5px">' +
       '<div style="font-weight:800;color:#B45309;font-size:13px">📌 1회성 요청 · ' + (o.d ? esc(addDow(o.d)).slice(5).replace('-', '/') + ' 배송분만' : '이번 배송만') + '</div>' +
       '<div style="color:#0F172A;font-weight:600;margin-top:3px">' + br(o.t) + '</div>' +
       '<div style="color:#92400E;font-size:11.5px;margin-top:3px">배송메모(오피스)엔 저장되지 않음 · 배차담당 전달용</div></div>' +
