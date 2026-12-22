@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261222-1348';
+  var PANEL_BUILD = '20261222-1446';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -2973,6 +2973,11 @@ document.getElementById('__wpSave').onclick = function() {
     ls.forEach(function(x) { if (x.mode === '풀필') { f++; } else if (x.mode === '직송') { dd++; } });
     return out.map(function(l) { return /^출고구분: /.test(l) ? '출고구분: 풀필 ' + f + ' / 직송 ' + dd : l; }).join('\n');
   }
+  /* 발주 마감 = 배송일 2영업일 전(D-2) 14:00 — MD 발주가 만들어지는 시각과 같다(26.12.15 기준).
+     그 뒤에 시너지 발주가 들어가면 매입처가 배송일 전에 루트원(직송)·광주센터(풀필)로 못 넣는다 → 접수·승인 모두 막는다 (26.12.22 광규) */
+  function cmDeadline(date) { return /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? subWorkdays(date, 2) + ' ' + CURE_CUT : ''; }
+  function cmLate(date, at) { var dl = cmDeadline(date); return !dl || String(at || now()).replace('T', ' ').slice(0, 16) >= dl; }
+  function cmDateOf(detail) { return ((/배송일:\s*(\d{4}-\d{2}-\d{2})/.exec(detail || '') || [])[1]) || ''; }
   function cmPoOf(it) { try { var j = JSON.parse(it.syn || '{}'); return j.kind === 'po' ? j : null; } catch (e) { return null; } }
   /* 관리자 목록 · 요청내용 칸 — 품목별 출고 구분(대기 중엔 물류팀이 바꿀 수 있음) + 시너지 발주 결과 */
   function cmCellHtml(it, admin) {
@@ -2980,16 +2985,19 @@ document.getElementById('__wpSave').onclick = function() {
     var head = String(it.detail || '').split('\n').filter(function(l) { return !/^▸ /.test(l); });
     var ls = cmLines(it.detail);
     var edit = !!admin && it.status === '대기';
+    var cdt = cmDateOf(it.detail), late = it.status === '대기' && cmLate(cdt);
     var h = '<div style="font-size:12px;color:#64748b;margin-bottom:4px">' + head.map(function(l) { return esc(l); }).join(' · ') + '</div>' +
-      '<table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+      (late ? '<div style="display:inline-block;margin:0 0 5px;padding:2px 8px;border-radius:5px;background:#FEE2E2;color:#B91C1C;font-size:12px;font-weight:800">⛔ 발주 마감 지남 (' + esc(cmDeadline(cdt)) + ') — 배송일을 고쳐 [수정승인]하거나 반려</div>' : (it.status === '대기' && cdt ? '<div style="font-size:11.5px;color:#64748b;margin-bottom:4px">발주 마감 ' + esc(cmDeadline(cdt)) + '</div>' : '')) +
+      '<table style="width:auto;max-width:100%;border-collapse:collapse;font-size:12.5px;table-layout:auto">' +
       ls.map(function(x, i) {
         var mc = x.mode === '직송' ? '#0284C7' : (x.mode === '풀필' ? '#16A34A' : '#B91C1C');
         var sel = edit ? '<select class="__wpCmMode wp-inp" data-id="' + esc(it.id) + '" data-i="' + i + '" style="height:26px;font-size:12px;padding:0 4px;width:86px;color:' + mc + ';font-weight:700">' +
           (x.mode ? '' : '<option value="">미선택</option>') + ['풀필', '직송'].map(function(m) { return '<option value="' + m + '"' + (x.mode === m ? ' selected' : '') + '>' + (m === '풀필' ? '풀필 출고' : '직송') + '</option>'; }).join('') + '</select>' :
           '<b style="color:' + mc + '">' + (x.mode === '풀필' ? '풀필 출고' : (x.mode || '미선택')) + '</b>';
-        return '<tr><td style="padding:2px 6px 2px 0;border-bottom:1px solid #f1f5f9">' + esc(x.name) + ' <span style="color:#94a3b8;font-size:11px">' + esc(x.barcode) + '</span></td>' +
-          '<td style="padding:2px 6px;border-bottom:1px solid #f1f5f9;text-align:right;white-space:nowrap"><b>' + x.ea + '</b> EA</td>' +
-          '<td style="padding:2px 0;border-bottom:1px solid #f1f5f9;white-space:nowrap">' + sel + '</td></tr>';
+        return '<tr><td style="padding:3px 12px 3px 0;border-bottom:1px solid #f1f5f9;vertical-align:middle">' + esc(x.name) + '</td>' +
+          '<td style="padding:3px 12px 3px 0;border-bottom:1px solid #f1f5f9;vertical-align:middle;color:#94a3b8;font-size:11px;white-space:nowrap">' + esc(x.barcode) + '</td>' +
+          '<td style="padding:3px 12px 3px 0;border-bottom:1px solid #f1f5f9;vertical-align:middle;text-align:right;white-space:nowrap;min-width:72px"><b>' + x.ea.toLocaleString() + '</b> EA</td>' +
+          '<td style="padding:3px 0;border-bottom:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap">' + sel + '</td></tr>';
       }).join('') + '</table>';
     if (it.status === '대기') {
       h += '<div style="font-size:11.5px;color:#5B21B6;margin-top:4px">승인하면 시너지 상온 발주가 매입처별로 등록됩니다 (풀필 비고 「위펀커머스-루트원」 · 직송 「위펀커머스-루트원/직송」)</div>';
@@ -3036,7 +3044,7 @@ document.getElementById('__wpSave').onclick = function() {
       '<div class="wp-fld"><span>배송일</span><input id="__wpPkDate" class="wp-inp" type="date"></div>' +
       '<div class="wp-fld"><span>수기피킹 구분</span><select id="__wpPkType" class="wp-inp"><option>기본</option><option>유통기한 임박</option></select></div>' +
       '<div class="wp-fld"><span>비고</span><input id="__wpPkBigo" class="wp-inp" placeholder="요청 전체 비고 (선택)"></div>' +
-      (cm ? '<div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:9px;padding:9px 11px;font-size:12.5px;margin:2px 0 8px;color:#4C1D95;line-height:1.7"><b>위펀커머스 전산발주용</b> — 품목마다 <b>출고 구분</b>(풀필 출고 / 직송)을 꼭 골라 주세요.<br>· 배송일 <b>2영업일 전(D-2)</b>까지 요청해 주세요. 물류팀이 승인하면 <b>시너지 발주가 자동으로 등록</b>됩니다.<br>· 시너지에 따로 발주하거나 구글 시트에 적지 마세요 (발주가 두 번 들어갑니다).<br>· 풀필 출고 = 광주센터 재고로 출고 · 직송 = 제조사가 루트원으로 바로 보냄</div>' : '') +
+      (cm ? '<div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:9px;padding:9px 11px;font-size:12.5px;margin:2px 0 8px;color:#4C1D95;line-height:1.7"><b>위펀커머스 전산발주용</b> — 품목마다 <b>출고 구분</b>(풀필 출고 / 직송)을 꼭 골라 주세요.<br>· 배송일 <b>2영업일 전(D-2) 14시</b>까지만 접수됩니다 (발주 마감). 물류팀이 승인하면 <b>시너지 발주가 자동으로 등록</b>됩니다.<br>· 시너지에 따로 발주하거나 구글 시트에 적지 마세요 (발주가 두 번 들어갑니다).<br>· 풀필 출고 = 광주센터 재고로 출고 · 직송 = 제조사가 루트원으로 바로 보냄</div>' : '') +
       '<div id="__wpPkNote" style="display:none;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:8px;padding:7px 10px;font-size:11.5px;margin:6px 0"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;flex-wrap:wrap;gap:5px"><b style="font-size:13px">품목</b><span style="display:flex;gap:5px;flex-wrap:wrap"><button id="__wpPkTpl" type="button" class="wp-btn gh" style="padding:5px 10px">양식</button><button id="__wpPkUp" type="button" class="wp-btn gh" style="padding:5px 10px">엑셀 업로드</button><button id="__wpPkAdd" type="button" class="wp-btn gh" style="padding:5px 11px">+ 품목 추가</button></span></div>' +
       '<input id="__wpPkFile" type="file" accept=".xlsx,.xls" style="display:none">' +
@@ -3047,6 +3055,10 @@ document.getElementById('__wpSave').onclick = function() {
     var itemsBox = document.getElementById('__wpPkItems');
     var dateEl = document.getElementById('__wpPkDate');
     dateEl.min = now().slice(0, 10);
+    if (cm) {
+      (function() { var d = now().slice(0, 10); for (var g = 0; g < 10 && cmLate(d); g++) { d = ymdOf(addWorkdays(new Date(d + 'T00:00:00'), 1)); } dateEl.min = d; })();
+      dateEl.onchange = function() { if (dateEl.value && cmLate(dateEl.value)) { toast('⛔ ' + dateEl.value + ' 은 발주 마감(' + cmDeadline(dateEl.value) + ')이 지났습니다 — 가장 빠른 배송일 ' + dateEl.min, '#c0392b'); dateEl.value = ''; } };
+    }
     var typeEl = document.getElementById('__wpPkType');
     var noteEl = document.getElementById('__wpPkNote');
     typeEl.onchange = function() {
@@ -3323,8 +3335,7 @@ document.getElementById('__wpSave').onclick = function() {
       if (noMode.length) { alert('출고 구분(풀필 출고 / 직송)을 고르지 않은 품목이 있습니다.\n\n· ' + noMode.join('\n· ')); return; }
       if (noQty.length) { alert('주문수량(EA)이 없는 품목이 있습니다.\n\n· ' + noQty.join('\n· ')); return; }
       if (cm) {
-        var dLim = (function() { var f = addWorkdays(kstDate(), 2); return f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2); })();
-        if (date < dLim && !confirm('배송일 ' + date + '은 2영업일 전(D-2)이 지났습니다 (기준 ' + dLim + ' 이후).\n시너지 발주·입고가 배송일에 못 맞출 수 있습니다.\n\n그래도 요청할까요?')) { return; }
+        if (cmLate(date)) { alert('⛔ 발주 마감이 지난 배송일입니다.\n\n배송일 ' + date + '의 발주 마감은 ' + cmDeadline(date) + ' (2영업일 전 14시)입니다.\n마감 뒤에 들어간 시너지 발주는 매입처가 배송일 전에 입고할 수 없습니다.\n\n배송일을 다시 골라 주세요.'); return; }
       }
       if (!lines.length) {
         toast(bad ? '품목을 검색해서 선택하세요' : '품목을 1개 이상 추가하세요', '#c0392b');
@@ -5746,7 +5757,7 @@ document.getElementById('__wpSave').onclick = function() {
         last = '<td style="white-space:normal">' + _lastInner + '</td>';
       }
       var bn = it.branchId ? ('<a href="/office/sales/branch/' + esc(it.branchId) + '" target="_blank" style="color:#1f4e78;text-decoration:none">' + esc(it.branchName) + '</a>') : esc(it.branchName);
-      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:nowrap">' + esc(it.dept) + '</td>')) + '<td style="white-space:nowrap">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (cmCellHtml(it, admin) || memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : '<span style="color:#CBD5E1">-</span>') + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
+      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.dept) + '</td>')) + '<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (cmCellHtml(it, admin) || memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : '<span style="color:#CBD5E1">-</span>') + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
     });
     h += '</tbody></table>';
     box.innerHTML = h;
@@ -6311,6 +6322,8 @@ document.getElementById('__wpSave').onclick = function() {
     if (cmP) {
       var cmL = cmLines(it.detail), cmNo = cmL.filter(function(x) { return !x.mode; });
       if (cmNo.length) { alert('출고 구분이 없는 품목이 있습니다 — 요청내용 칸에서 풀필 출고 / 직송을 먼저 골라 주세요.\n\n· ' + cmNo.map(function(x) { return x.name; }).join('\n· ')); return; }
+      var cmD = cmDateOf(it.detail);
+      if (cmLate(cmD)) { alert('⛔ 발주 마감이 지난 요청입니다.\n\n배송일 ' + cmD + ' · 발주 마감 ' + cmDeadline(cmD) + ' (2영업일 전 14시)\n지금 시너지 발주를 넣으면 매입처가 배송일 전에 입고할 수 없습니다.\n\n[수정승인]으로 배송일을 고치거나 반려해 주세요.'); return; }
     }
     var dtq = (it.action === '배송시간문의');
     /* 배송주기변경은 승인하는 순간 오피스에 반영된다 → 반영 희망일이 남았으면 그날 승인해야 한다 */
