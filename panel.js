@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261222-1545';
+  var PANEL_BUILD = '20261222-2245';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -2603,12 +2603,17 @@
         if (!confirm('[' + action + '] 수정 후 승인 · 위펀 오피스 반영 — ' + (br.name || '') + ' 진행할까요?')) { unlockBtns(); return; }
         sb.disabled = true;
         sb.textContent = '반영 중…';
-        runActionCore(o).then(function(note) {
-          return editApprove(edit.id, o.detail, REQ.name, (note || '') + ' · 수정반영');
-        }).then(function() {
+        var _cmE = action === '수기피킹' && cmIs(br);
+        (_cmE ? cmPriceParam(o.detail) : Promise.resolve(null)).then(function(pp) {
+          return runActionCore(o).then(function(note) {
+            return editApprove(edit.id, o.detail, REQ.name, (note || '') + ' · 수정반영', pp || undefined);
+          });
+        }).then(function(ej) {
+          if (_cmE && ej && ej.po && (ej.po.st !== 'done' || (ej.po.so && !ej.po.so.ok))) { alert('수정 승인은 됐지만 시너지 쪽이 끝나지 않았습니다.\n\n' + (ej.po.text || '') + '\n\n완료 목록에서 [시너지 발주 다시 보내기]를 눌러 주세요.'); }
           toast('✓ 수정 반영 완료', '#0a7d47');
           if (typeof viewReview === 'function') { try { viewReview(); } catch (ve) {} } else { successScreen('✓ 수정 후 승인 · 위펀 오피스에 반영됐습니다.'); }
         }).catch(function(e) {
+          if (e && e.cmPrice) { sb.disabled = false; sb.textContent = (IS_ADMIN ? '바로 반영' : '요청 제출'); unlockBtns(); alert(e.message); return; }
           sb.textContent = '반영 확인 중…';
           afterWriteFail(e, edit.id, '✓ 수정 반영 완료 (응답 지연 → 서버에서 확인됨)', '반영 실패', function(msg) {
             toast(msg, '#0a7d47');
@@ -2649,10 +2654,13 @@
         }
         sb.disabled = true;
         sb.textContent = '반영 중…';
-        runActionCore(o).then(function(note) {
-          return submitReq(o).then(function(r) {
-            if (r && r.id) return decideReq(r.id, '완료', (note || '') + ' · 직접반영', r && r.slackTs);
-          }).catch(function() {});
+        var _cmD = action === '수기피킹' && cmIs(br);
+        (_cmD ? cmPriceParam(o.detail) : Promise.resolve(null)).then(function(pp) {
+          return runActionCore(o).then(function(note) {
+            return submitReq(o).then(function(r) {
+              if (r && r.id) return decideReq(r.id, '완료', (note || '') + ' · 직접반영', r && r.slackTs, pp || undefined);
+            }).catch(function() {});
+          });
         }).then(function() {
           toast('✓ 위펀 오피스에 바로 반영됐습니다', '#0a7d47');
           successScreen('✓ 위펀 오피스에 바로 반영됐습니다.');
@@ -2971,6 +2979,30 @@ document.getElementById('__wpSave').onclick = function() {
      요청 줄 끝에 ' | 출고 풀필' 또는 ' | 출고 직송'. 커머스는 구글 시트·시너지 수기 발주 없이 패널로만 요청한다. */
   var CM_HOT = '37815';
   function cmIs(x) { return String((x && x.hot) || '').trim() === CM_HOT; }
+  /* 매출 단가 (26.12.22 광규 확정): 시너지 커머스 매출 단가 = 위펀오피스 '위펀커머스_전산발주용'(서비스 39011) 판매단가 × 65%, 반올림 · 낱개 · 부가세 포함 · 정수 원.
+     담당자가 15시 일괄로 시너지에 올리던 값과 같다 — 9/3~12/23 37815 매출 244줄 중 243줄 일치, 12/23 전표 0862 30줄 전부 일치(오피스 현재 판매가 기준).
+     승인할 때마다 오피스에서 그 순간 판매가를 읽는다(지난 단가 재사용 없음). 하나라도 못 읽으면 승인하지 않는다. */
+  var CM_SID = '39011', CM_RATE = 65;
+  function cmPriceParam(detail) {
+    var bcs = [], seen = {};
+    cmLines(detail).forEach(function(x) { if (x.barcode && !seen[x.barcode]) { seen[x.barcode] = x.name || x.barcode; bcs.push(x.barcode); } });
+    if (!bcs.length) { return Promise.reject(Object.assign(new Error('바코드가 있는 품목이 없습니다'), { cmPrice: true })); }
+    var out = {}, miss = [];
+    function one(bc) {
+      return fetch('/office/item/barcode/' + encodeURIComponent(bc) + '?serviceId=' + CM_SID, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          var sp = j && j.ok && j.map && j.map.item && j.map.item.prices ? Number(j.map.item.prices.salesPrice) : 0;
+          if (sp > 0) { out[bc] = Math.floor((sp * CM_RATE + 50) / 100); } else { miss.push(seen[bc] + ' (' + bc + ')'); }
+        }, function() { miss.push(seen[bc] + ' (' + bc + ') 조회 실패'); });
+    }
+    var i = 0;
+    function next() { if (i >= bcs.length) { return Promise.resolve(); } return one(bcs[i++]).then(next); }
+    return Promise.all([next(), next(), next(), next()]).then(function() {
+      if (miss.length) { throw Object.assign(new Error('위펀오피스 판매가를 못 읽은 품목이 있어 승인하지 않았습니다 (시너지 매출 단가가 필요합니다).\n\n· ' + miss.join('\n· ')), { cmPrice: true }); }
+      return { prices: JSON.stringify(out) };
+    });
+  }
   function cmLines(detail) {
     return String(detail || '').split('\n').filter(function(l) { return /^▸ /.test(l); }).map(function(l) {
       var bc = /바코드 (\S+)/.exec(l), q = /주문 ([\d,]+)EA/.exec(l), m = /\| 출고 (풀필|직송)\s*$/.exec(l);
@@ -3019,9 +3051,14 @@ document.getElementById('__wpSave').onclick = function() {
       h += '<div style="font-size:11.5px;color:#5B21B6;margin-top:4px">승인하면 시너지 상온 발주가 매입처별로 등록됩니다 (풀필 비고 「위펀커머스-루트원」 · 직송 「위펀커머스-직송」)</div>';
     } else if (it.status === '완료') {
       var po = cmPoOf(it);
-      var pc = !po ? '#94a3b8' : (po.st === 'done' ? '#0a7d47' : (po.st === 'off' ? '#b45309' : '#B91C1C'));
+      var soBad = !!(po && po.st === 'done' && po.so && !po.so.ok);
+      var pc = !po ? '#94a3b8' : (po.st === 'done' && !soBad ? '#0a7d47' : (po.st === 'off' || po.st === 'canceled' ? '#b45309' : '#B91C1C'));
+      var canResend = admin && (!po || (po.st !== 'done' && po.st !== 'canceled') || soBad);
+      var canCancel = admin && po && po.st === 'done';
       h += '<div style="font-size:12px;margin-top:5px;line-height:1.5;color:' + pc + '"><b>시너지</b> ' + esc(po ? po.text : '발주 기록 없음') +
-        ((!po || po.st !== 'done') && admin ? ' <button class="wp-act __wpCmPo" data-id="' + esc(it.id) + '" style="height:22px;font-size:11.5px;padding:0 7px;margin:0 0 0 4px">시너지 발주 다시 보내기</button>' : '') + '</div>';
+        (canResend ? ' <button class="wp-act __wpCmPo" data-id="' + esc(it.id) + '" style="height:22px;font-size:11.5px;padding:0 7px;margin:0 0 0 4px">시너지 발주 다시 보내기</button>' : '') +
+        (canCancel ? ' <button class="wp-act __wpCmCx" data-id="' + esc(it.id) + '" style="height:22px;font-size:11.5px;padding:0 7px;margin:0 0 0 4px;color:#B91C1C">발주 · 전표 취소</button>' : '') + '</div>';
+      if (po && po.cancel && !po.cancel.ok) { h += '<div style="font-size:12px;color:#B91C1C;margin-top:2px">취소 안 됨 — ' + esc(po.cancel.text || '') + (po.cancel.at ? ' <span style="color:#94a3b8">(' + esc(po.cancel.by || '') + ' ' + esc(po.cancel.at) + ')</span>' : '') + '</div>'; }
     }
     return h;
   }
@@ -3043,12 +3080,27 @@ document.getElementById('__wpSave').onclick = function() {
       b.onclick = function() {
         var it = map[b.getAttribute('data-id')];
         if (!confirm('시너지 상온 발주를 다시 보냅니다.\n' + (it.branchName || '') + '\n\n같은 요청으로 이미 들어간 발주가 있으면 새로 넣지 않습니다. 진행할까요?')) { return; }
-        b.disabled = true; b.textContent = '보내는 중…';
-        api({ e: 'cmpo_send', id: it.id }).then(function(j) {
+        b.disabled = true; b.textContent = '단가 읽는 중…';
+        cmPriceParam(it.detail).then(function(pp) {
+          b.textContent = '보내는 중…';
+          return api({ e: 'cmpo_send', id: it.id, prices: pp.prices });
+        }).then(function(j) {
           var po = (j && j.po) || {};
-          if (po.st === 'done') { toast('✓ ' + (po.text || '시너지 발주 등록'), '#0a7d47'); } else { alert((po.text || (j && j.error) || '시너지 발주를 넣지 못했습니다')); }
+          if (po.st === 'done' && po.so && !po.so.ok) { alert(po.text || '매출 전표 · 주문이 안 만들어졌습니다'); } else if (po.st === 'done') { toast('✓ ' + (po.text || '시너지 발주 등록'), '#0a7d47'); } else { alert((po.text || (j && j.error) || '시너지 발주를 넣지 못했습니다')); }
           try { viewReview(); } catch (_r) {}
         }).catch(function(e) { b.disabled = false; b.textContent = '시너지 발주 다시 보내기'; var em = String((e && e.message) || e); alert(/unknown e=cmpo/.test(em) ? '보내기 실패 — 큐 워커(wefun-queu)에 커머스 발주 기능이 아직 배포되지 않았습니다.\n이번 건은 시너지에 직접 발주해 주세요.' : '보내기 실패: ' + em); });
+      };
+    });
+    [].forEach.call(box.querySelectorAll('.__wpCmCx'), function(b) {
+      b.onclick = function() {
+        var it = map[b.getAttribute('data-id')];
+        if (!confirm('⚠ 커머스 전산발주 취소\n' + (it.branchName || '') + '\n\n이 요청으로 들어간 시너지 발주 · 매출 전표 · ScanGate 주문을 지웁니다.\n이미 배정 · 출고된 주문이면 취소되지 않습니다.\n\n진행할까요?')) { return; }
+        b.disabled = true; b.textContent = '취소 중…';
+        api({ e: 'cmpo_cancel', id: it.id, admin: REQ.name || '' }).then(function(j) {
+          var c = (j && j.cancel) || {};
+          if (c.ok) { toast('✓ ' + (c.text || '취소됨'), '#0a7d47'); } else { alert(c.text || '취소하지 못했습니다'); }
+          try { viewReview(); } catch (_r) {}
+        }).catch(function(e) { b.disabled = false; b.textContent = '발주 · 전표 취소'; alert('취소 실패: ' + ((e && e.message) || e)); });
       };
     });
   }
@@ -4396,9 +4448,11 @@ document.getElementById('__wpSave').onclick = function() {
       return j;
     });
   }
-  function editApprove(id, detail, admin, note) {
+  function editApprove(id, detail, admin, note, extra) {
     var _ai = AIJ_ITEMS[id], _b0 = _ai ? String(_ai.detail || '') : '';
-    return api({ e: 'editapprove', id: id, detail: detail, admin: admin, note: note || '' }).then(function(j) {
+    var prm = { e: 'editapprove', id: id, detail: detail, admin: admin, note: note || '' };
+    if (extra) { Object.keys(extra).forEach(function(k) { prm[k] = extra[k]; }); }
+    return api(prm).then(function(j) {
       if (!(j && j.already)) { aijRecord(id, '승인', { fixed: 1, before: _b0, after: detail, note: note || '' }); }   /* 수정승인 = 승인으로 세고 수정 전·후를 남긴다 */
       return j;
     });
@@ -6500,14 +6554,18 @@ document.getElementById('__wpSave').onclick = function() {
     btn.textContent = '처리중…';
     var rj = btn.parentNode && btn.parentNode.querySelector('.__wpRj');
     if (rj) rj.disabled = true;
-    runActionCore(it).then(function(note) {
-      return decideReq(it.id, '완료', note || '', it.slackTs);
+    (cmP ? cmPriceParam(it.detail) : Promise.resolve(null)).then(function(pp) {
+      return runActionCore(it).then(function(note) {
+        return decideReq(it.id, '완료', note || '', it.slackTs, pp || undefined);
+      });
     }).then(function(dj) {
+      if (cmP && dj && dj.po && dj.po.st === 'done' && dj.po.so && !dj.po.so.ok) { setTimeout(function() { alert('승인 · 시너지 발주는 됐지만 매출 전표 · 주문이 안 만들어졌습니다.\n\n' + (dj.po.text || '') + '\n\n완료 목록에서 [시너지 발주 다시 보내기]를 눌러 주세요.'); }, 50); }
       if (cmP && dj && dj.po && dj.po.st !== 'done') { setTimeout(function() { alert('승인은 됐지만 시너지 발주는 들어가지 않았습니다.\n\n' + (dj.po.text || '') + '\n\n완료 목록에서 [시너지 발주 다시 보내기]를 누르거나 시너지에 직접 발주해 주세요.'); }, 50); }
       autoSentIfNotTarget(it);
       toast(dtq ? '✓ 배송시간 확인 회신됐습니다' : pick ? '✓ 수기피킹 완료 처리됐습니다' : (passthru ? ('✓ ' + it.action + ' 접수 · ' + (d1Of(it) || workdayD1Str()) + ' 반영 예정') : ('✓ ' + it.action + ' 완료 처리됐습니다')), '#0a7d47');
       afterDecide(it.id);
     }).catch(function(e) {
+      if (e && e.cmPrice) { btn.disabled = false; btn.textContent = orig; if (rj) rj.disabled = false; alert(e.message); return; }
       btn.textContent = '확인 중…';
       afterWriteFail(e, it.id, '✓ ' + it.action + ' 완료 (응답 지연 → 서버에서 확인됨)', it.action + ' 반영 실패', function(msg) {
         toast(msg, '#0a7d47');
