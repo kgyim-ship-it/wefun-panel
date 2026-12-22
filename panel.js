@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261222-1525';
+  var PANEL_BUILD = '20261222-1545';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -3016,7 +3016,7 @@ document.getElementById('__wpSave').onclick = function() {
           '<td style="padding:3px 0;border-bottom:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap">' + sel + '</td></tr>';
       }).join('') + '</table>';
     if (it.status === '대기') {
-      h += '<div style="font-size:11.5px;color:#5B21B6;margin-top:4px">승인하면 시너지 상온 발주가 매입처별로 등록됩니다 (풀필 비고 「위펀커머스-루트원」 · 직송 「위펀커머스-루트원/직송」)</div>';
+      h += '<div style="font-size:11.5px;color:#5B21B6;margin-top:4px">승인하면 시너지 상온 발주가 매입처별로 등록됩니다 (풀필 비고 「위펀커머스-루트원」 · 직송 「위펀커머스-직송」)</div>';
     } else if (it.status === '완료') {
       var po = cmPoOf(it);
       var pc = !po ? '#94a3b8' : (po.st === 'done' ? '#0a7d47' : (po.st === 'off' ? '#b45309' : '#B91C1C'));
@@ -3048,7 +3048,7 @@ document.getElementById('__wpSave').onclick = function() {
           var po = (j && j.po) || {};
           if (po.st === 'done') { toast('✓ ' + (po.text || '시너지 발주 등록'), '#0a7d47'); } else { alert((po.text || (j && j.error) || '시너지 발주를 넣지 못했습니다')); }
           try { viewReview(); } catch (_r) {}
-        }).catch(function(e) { b.disabled = false; b.textContent = '시너지 발주 다시 보내기'; alert('보내기 실패: ' + ((e && e.message) || e)); });
+        }).catch(function(e) { b.disabled = false; b.textContent = '시너지 발주 다시 보내기'; var em = String((e && e.message) || e); alert(/unknown e=cmpo/.test(em) ? '보내기 실패 — 큐 워커(wefun-queu)에 커머스 발주 기능이 아직 배포되지 않았습니다.\n이번 건은 시너지에 직접 발주해 주세요.' : '보내기 실패: ' + em); });
       };
     });
   }
@@ -6493,7 +6493,7 @@ document.getElementById('__wpSave').onclick = function() {
           '요청자가 "지금부터 바꿔달라"고 한 게 확실할 때만 진행하세요.\n(날짜만 당기려면 [날짜·내용 수정]에서 희망일을 고치는 게 안전합니다)\n\n그래도 지금 반영할까요?')) { return; }
       it._runBooked = true;
     }
-    var cfmMsg = (it.action === '배송취소') ? dcApproveMsg(it) : dtq ? ('[배송시간문의] 확인 회신\n' + (it.branchName || '') + '\n\n금일 배송 배정·완료시각·진열사진을 조회해 요청자에게 회신합니다.\n(오피스에 반영되는 것은 없습니다)\n\n진행할까요?') : cmP ? ('[위펀커머스 전산발주] 승인\n' + (it.branchName || '') + '\n배송일 ' + ((/배송일:\s*(\d{4}-\d{2}-\d{2})/.exec(it.detail || '') || [])[1] || '') + '\n\n' + cmLines(it.detail).map(function(x) { return '· ' + x.name + ' ' + x.ea + 'EA — ' + (x.mode === '풀필' ? '풀필 출고' : '직송'); }).join('\n') + '\n\n승인하면 시너지 상온 발주가 매입처별로 한 번 등록됩니다.\n(풀필 비고 「위펀커머스-루트원」 · 직송 비고 「위펀커머스-루트원/직송」)\n진행할까요?') : pick ? ('[수기피킹] 완료 처리\n' + (it.branchName || '') + '\n\n피킹팀 처리 완료로 표시하고 요청자에게 알립니다.\n진행할까요?') : passthru ? ('[' + it.action + '] 검토 승인(접수)\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + (it._newCourse ? '\n코스변경 → ' + it._newCourse : '') + '\n\n승인하면 자회사 코드전달로 접수됩니다.\n반영예정일: ' + (d1Of(it) || workdayD1Str()) + (dayGap(d1Of(it)) > 0 ? ' (D-' + dayGap(d1Of(it)) + ' · 그날 전날까지 코드전달 엑셀에 안 담깁니다)' : '') + '\n진행할까요?') : ('[' + it.action + '] 승인 · 위펀 오피스에 반영\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + '\n\n진행할까요?');
+    var cfmMsg = (it.action === '배송취소') ? dcApproveMsg(it) : dtq ? ('[배송시간문의] 확인 회신\n' + (it.branchName || '') + '\n\n금일 배송 배정·완료시각·진열사진을 조회해 요청자에게 회신합니다.\n(오피스에 반영되는 것은 없습니다)\n\n진행할까요?') : cmP ? ('[위펀커머스 전산발주] 승인\n' + (it.branchName || '') + '\n배송일 ' + ((/배송일:\s*(\d{4}-\d{2}-\d{2})/.exec(it.detail || '') || [])[1] || '') + '\n\n' + cmLines(it.detail).map(function(x) { return '· ' + x.name + ' ' + x.ea + 'EA — ' + (x.mode === '풀필' ? '풀필 출고' : '직송'); }).join('\n') + '\n\n승인하면 시너지 상온 발주가 매입처별로 한 번 등록됩니다.\n(풀필 비고 「위펀커머스-루트원」 · 직송 비고 「위펀커머스-직송」)\n진행할까요?') : pick ? ('[수기피킹] 완료 처리\n' + (it.branchName || '') + '\n\n피킹팀 처리 완료로 표시하고 요청자에게 알립니다.\n진행할까요?') : passthru ? ('[' + it.action + '] 검토 승인(접수)\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + (it._newCourse ? '\n코스변경 → ' + it._newCourse : '') + '\n\n승인하면 자회사 코드전달로 접수됩니다.\n반영예정일: ' + (d1Of(it) || workdayD1Str()) + (dayGap(d1Of(it)) > 0 ? ' (D-' + dayGap(d1Of(it)) + ' · 그날 전날까지 코드전달 엑셀에 안 담깁니다)' : '') + '\n진행할까요?') : ('[' + it.action + '] 승인 · 위펀 오피스에 반영\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + '\n\n진행할까요?');
     if (!confirm(cfmMsg)) return;
     btn.disabled = true;
     var orig = btn.textContent;
