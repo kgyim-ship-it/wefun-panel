@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261221-1631';
+  var PANEL_BUILD = '20261221-2029';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -2950,17 +2950,98 @@ document.getElementById('__wpSave').onclick = function() {
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
+  /* ---------- 위펀커머스 전산발주용(37815) 수기피킹 (26.12.21 광규 확정) ----------
+     품목마다 출고 구분(풀필 출고 / 직송)을 받는다 → 물류팀 승인 시 워커가 ScanGate 를 거쳐 시너지 상온 발주를 매입처별로 한 번만 넣는다.
+     요청 줄 끝에 ' | 출고 풀필' 또는 ' | 출고 직송'. 커머스는 구글 시트·시너지 수기 발주 없이 패널로만 요청한다. */
+  var CM_HOT = '37815';
+  function cmIs(x) { return String((x && x.hot) || '').trim() === CM_HOT; }
+  function cmLines(detail) {
+    return String(detail || '').split('\n').filter(function(l) { return /^▸ /.test(l); }).map(function(l) {
+      var bc = /바코드 (\S+)/.exec(l), q = /주문 ([\d,]+)EA/.exec(l), m = /\| 출고 (풀필|직송)\s*$/.exec(l);
+      return { raw: l, name: l.replace(/^▸ /, '').split(' | ')[0].trim(), barcode: bc ? bc[1] : '', ea: q ? Number(q[1].replace(/,/g, '')) || 0 : 0, mode: m ? m[1] : '' };
+    });
+  }
+  function cmSetMode(detail, idx, mode) {
+    var k = -1;
+    var out = String(detail || '').split('\n').map(function(l) {
+      if (!/^▸ /.test(l)) { return l; }
+      k++;
+      if (k !== idx) { return l; }
+      return l.replace(/\s*\| 출고 (풀필|직송)\s*$/, '') + ' | 출고 ' + mode;
+    });
+    var ls = cmLines(out.join('\n')), f = 0, dd = 0;
+    ls.forEach(function(x) { if (x.mode === '풀필') { f++; } else if (x.mode === '직송') { dd++; } });
+    return out.map(function(l) { return /^출고구분: /.test(l) ? '출고구분: 풀필 ' + f + ' / 직송 ' + dd : l; }).join('\n');
+  }
+  function cmPoOf(it) { try { var j = JSON.parse(it.syn || '{}'); return j.kind === 'po' ? j : null; } catch (e) { return null; } }
+  /* 관리자 목록 · 요청내용 칸 — 품목별 출고 구분(대기 중엔 물류팀이 바꿀 수 있음) + 시너지 발주 결과 */
+  function cmCellHtml(it, admin) {
+    if (!cmIs(it) || it.action !== '수기피킹') { return ''; }
+    var head = String(it.detail || '').split('\n').filter(function(l) { return !/^▸ /.test(l); });
+    var ls = cmLines(it.detail);
+    var edit = !!admin && it.status === '대기';
+    var h = '<div style="font-size:12px;color:#64748b;margin-bottom:4px">' + head.map(function(l) { return esc(l); }).join(' · ') + '</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+      ls.map(function(x, i) {
+        var mc = x.mode === '직송' ? '#0284C7' : (x.mode === '풀필' ? '#16A34A' : '#B91C1C');
+        var sel = edit ? '<select class="__wpCmMode wp-inp" data-id="' + esc(it.id) + '" data-i="' + i + '" style="height:26px;font-size:12px;padding:0 4px;width:86px;color:' + mc + ';font-weight:700">' +
+          (x.mode ? '' : '<option value="">미선택</option>') + ['풀필', '직송'].map(function(m) { return '<option value="' + m + '"' + (x.mode === m ? ' selected' : '') + '>' + (m === '풀필' ? '풀필 출고' : '직송') + '</option>'; }).join('') + '</select>' :
+          '<b style="color:' + mc + '">' + (x.mode === '풀필' ? '풀필 출고' : (x.mode || '미선택')) + '</b>';
+        return '<tr><td style="padding:2px 6px 2px 0;border-bottom:1px solid #f1f5f9">' + esc(x.name) + ' <span style="color:#94a3b8;font-size:11px">' + esc(x.barcode) + '</span></td>' +
+          '<td style="padding:2px 6px;border-bottom:1px solid #f1f5f9;text-align:right;white-space:nowrap"><b>' + x.ea + '</b> EA</td>' +
+          '<td style="padding:2px 0;border-bottom:1px solid #f1f5f9;white-space:nowrap">' + sel + '</td></tr>';
+      }).join('') + '</table>';
+    if (it.status === '대기') {
+      h += '<div style="font-size:11.5px;color:#5B21B6;margin-top:4px">승인하면 시너지 상온 발주가 매입처별로 등록됩니다 (풀필 비고 「위펀커머스-루트원」 · 직송 「위펀커머스-루트원/직송」)</div>';
+    } else if (it.status === '완료') {
+      var po = cmPoOf(it);
+      var pc = !po ? '#94a3b8' : (po.st === 'done' ? '#0a7d47' : (po.st === 'off' ? '#b45309' : '#B91C1C'));
+      h += '<div style="font-size:12px;margin-top:5px;line-height:1.5;color:' + pc + '"><b>시너지</b> ' + esc(po ? po.text : '발주 기록 없음') +
+        ((!po || po.st !== 'done') && admin ? ' <button class="wp-act __wpCmPo" data-id="' + esc(it.id) + '" style="height:22px;font-size:11.5px;padding:0 7px;margin:0 0 0 4px">시너지 발주 다시 보내기</button>' : '') + '</div>';
+    }
+    return h;
+  }
+  function cmBind(box, map) {
+    [].forEach.call(box.querySelectorAll('.__wpCmMode'), function(sel) {
+      sel.onchange = function() {
+        var it = map[sel.getAttribute('data-id')];
+        if (!it || !sel.value) { return; }
+        var nd = cmSetMode(it.detail, +sel.getAttribute('data-i'), sel.value);
+        sel.disabled = true;
+        editDetail(it.id, nd, REQ.name).then(function() {
+          it.detail = nd; sel.disabled = false;
+          sel.style.color = sel.value === '직송' ? '#0284C7' : '#16A34A';
+          toast('✓ 출고 구분 저장 — ' + (sel.value === '풀필' ? '풀필 출고' : '직송'), '#0a7d47');
+        }).catch(function(e) { sel.disabled = false; alert('출고 구분 저장 실패: ' + ((e && e.message) || e)); });
+      };
+    });
+    [].forEach.call(box.querySelectorAll('.__wpCmPo'), function(b) {
+      b.onclick = function() {
+        var it = map[b.getAttribute('data-id')];
+        if (!confirm('시너지 상온 발주를 다시 보냅니다.\n' + (it.branchName || '') + '\n\n같은 요청으로 이미 들어간 발주가 있으면 새로 넣지 않습니다. 진행할까요?')) { return; }
+        b.disabled = true; b.textContent = '보내는 중…';
+        api({ e: 'cmpo_send', id: it.id }).then(function(j) {
+          var po = (j && j.po) || {};
+          if (po.st === 'done') { toast('✓ ' + (po.text || '시너지 발주 등록'), '#0a7d47'); } else { alert((po.text || (j && j.error) || '시너지 발주를 넣지 못했습니다')); }
+          try { viewReview(); } catch (_r) {}
+        }).catch(function(e) { b.disabled = false; b.textContent = '시너지 발주 다시 보내기'; alert('보내기 실패: ' + ((e && e.message) || e)); });
+      };
+    });
+  }
+
   function openPickingForm(br, meta, shell, bind, doSubmit, box) {
+    var cm = cmIs(br);
     var inner = '' +
       '<div style="background:#eef4fb;border:1px solid #cfe0f3;border-radius:9px;padding:9px 11px;font-size:12.5px;margin:2px 0 8px;color:#334155">수기피킹 요청 — 품목명 검색으로 바코드·용량·출고기준·주문단위 자동 입력. 엑셀 업로드도 가능 (양식 다운로드 참고). 단가·수량은 직접 입력.</div>' +
       '<div class="wp-fld"><span>배송일</span><input id="__wpPkDate" class="wp-inp" type="date"></div>' +
       '<div class="wp-fld"><span>수기피킹 구분</span><select id="__wpPkType" class="wp-inp"><option>기본</option><option>유통기한 임박</option></select></div>' +
       '<div class="wp-fld"><span>비고</span><input id="__wpPkBigo" class="wp-inp" placeholder="요청 전체 비고 (선택)"></div>' +
+      (cm ? '<div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:9px;padding:9px 11px;font-size:12.5px;margin:2px 0 8px;color:#4C1D95;line-height:1.7"><b>위펀커머스 전산발주용</b> — 품목마다 <b>출고 구분</b>(풀필 출고 / 직송)을 꼭 골라 주세요.<br>· 배송일 <b>2영업일 전(D-2)</b>까지 요청해 주세요. 물류팀이 승인하면 <b>시너지 발주가 자동으로 등록</b>됩니다.<br>· 시너지에 따로 발주하거나 구글 시트에 적지 마세요 (발주가 두 번 들어갑니다).<br>· 풀필 출고 = 광주센터 재고로 출고 · 직송 = 제조사가 루트원으로 바로 보냄</div>' : '') +
       '<div id="__wpPkNote" style="display:none;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:8px;padding:7px 10px;font-size:11.5px;margin:6px 0"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;flex-wrap:wrap;gap:5px"><b style="font-size:13px">품목</b><span style="display:flex;gap:5px;flex-wrap:wrap"><button id="__wpPkTpl" type="button" class="wp-btn gh" style="padding:5px 10px">양식</button><button id="__wpPkUp" type="button" class="wp-btn gh" style="padding:5px 10px">엑셀 업로드</button><button id="__wpPkAdd" type="button" class="wp-btn gh" style="padding:5px 11px">+ 품목 추가</button></span></div>' +
       '<input id="__wpPkFile" type="file" accept=".xlsx,.xls" style="display:none">' +
       '<div id="__wpPkItems"></div>' +
-      '<div style="text-align:right;font-size:13px;margin-top:6px">총 합계금액 <b id="__wpPkTotal" style="color:#0a7d47">0</b> 원 · <span id="__wpPkCnt">0</span>건</div>';
+      '<div style="text-align:right;font-size:13px;margin-top:6px">' + (cm ? '<span id="__wpPkMode" style="margin-right:12px;color:#475569"></span>' : '') + '총 합계금액 <b id="__wpPkTotal" style="color:#0a7d47">0</b> 원 · <span id="__wpPkCnt">0</span>건</div>';
     box.innerHTML = shell(inner, '요청 제출');
     bind();
     var itemsBox = document.getElementById('__wpPkItems');
@@ -2994,6 +3075,11 @@ document.getElementById('__wpSave').onclick = function() {
       });
       document.getElementById('__wpPkTotal').textContent = pkComma(total);
       document.getElementById('__wpPkCnt').textContent = cnt;
+      if (cm) {
+        var mf = 0, md = 0, mn = 0;
+        [].forEach.call(itemsBox.querySelectorAll('.pk-item'), function(card) { var m = card.getAttribute('data-mode'); if (m === '풀필') { mf++; } else if (m === '직송') { md++; } else { mn++; } });
+        document.getElementById('__wpPkMode').innerHTML = '풀필 <b style="color:#16A34A">' + mf + '</b> · 직송 <b style="color:#0284C7">' + md + '</b>' + (mn ? ' · <b style="color:#B91C1C">미선택 ' + mn + '</b>' : '');
+      }
     }
 
     function addItem(pre) {
@@ -3009,8 +3095,21 @@ document.getElementById('__wpSave').onclick = function() {
         '<label style="font-size:11.5px;color:#475569">주문수량(EA)<br><input class="pk-qty wp-inp" type="number" min="0" style="width:90px"></label>' +
         '<span style="font-size:11.5px;color:#475569">박스환산(참고)<br><b class="pk-boxinfo" style="font-size:12px;color:#94a3b8">-</b></span>' +
         '<span style="font-size:11.5px;color:#475569">합계<br><b class="pk-sum" style="font-size:14px;color:#0a7d47">0</b></span>' +
+        (cm ? '<span style="font-size:11.5px;color:#475569">출고 구분<br><span class="pk-modes" style="display:inline-flex;border:1px solid #CBD5E1;border-radius:7px;overflow:hidden"><button type="button" class="pk-mb" data-m="풀필" style="border:0;background:#fff;padding:6px 11px;font-weight:700;font-size:12.5px;color:#64748B;cursor:pointer">풀필 출고</button><button type="button" class="pk-mb" data-m="직송" style="border:0;border-left:1px solid #CBD5E1;background:#fff;padding:6px 11px;font-weight:700;font-size:12.5px;color:#64748B;cursor:pointer">직송</button></span></span>' : '') +
         '</div>';
       itemsBox.appendChild(card);
+      function setMode(m) {
+        card.setAttribute('data-mode', m || '');
+        [].forEach.call(card.querySelectorAll('.pk-mb'), function(b) {
+          var on = b.getAttribute('data-m') === m;
+          b.style.background = on ? (m === '직송' ? '#0284C7' : '#16A34A') : '#fff';
+          b.style.color = on ? '#fff' : '#64748B';
+        });
+      }
+      if (cm) {
+        [].forEach.call(card.querySelectorAll('.pk-mb'), function(b) { b.onclick = function() { setMode(b.getAttribute('data-m')); recalc(); }; });
+        if (pre && pre.mode) { setMode(pre.mode); }
+      }
       var nameEl = card.querySelector('.pk-name');
       var ddEl = card.querySelector('.pk-dd');
       var metaEl = card.querySelector('.pk-meta');
@@ -3147,7 +3246,8 @@ document.getElementById('__wpSave').onclick = function() {
           inbox: col('입수박스'),
           boxes: col('박스수량'),
           qty: (col('주문수량(EA)') > -1 ? col('주문수량(EA)') : col('주문수량')),
-          moq: col('주문단위')
+          moq: col('주문단위'),
+          mode: (function() { for (var hx = 0; hx < H.length; hx++) { if (/^출고구분/.test(H[hx])) { return hx; } } return -1; })()
         };
         // 기존 빈 카드 제거
         [].forEach.call(itemsBox.querySelectorAll('.pk-item'), function(c) {
@@ -3171,7 +3271,8 @@ document.getElementById('__wpSave').onclick = function() {
             price: g('price').replace(/[^\d.]/g, ''),
             inbox: g('inbox').replace(/[^\d.]/g, ''),
             boxes: g('boxes').replace(/[^\d.]/g, ''),
-            qty: g('qty').replace(/[^\d.]/g, '')
+            qty: g('qty').replace(/[^\d.]/g, ''),
+            mode: /직송/.test(g('mode')) ? '직송' : (/풀필/.test(g('mode')) ? '풀필' : '')
           });
           added++;
         }
@@ -3196,7 +3297,8 @@ document.getElementById('__wpSave').onclick = function() {
       var cards = [].slice.call(itemsBox.querySelectorAll('.pk-item'));
       var lines = [],
         total = 0,
-        bad = 0;
+        bad = 0,
+        noMode = [], noQty = [], cntF = 0, cntD = 0;
       cards.forEach(function(card) {
         var name = card.getAttribute('data-name') || (card.querySelector('.pk-name').value || '').trim();
         var barcode = card.getAttribute('data-barcode') || '';
@@ -3212,14 +3314,24 @@ document.getElementById('__wpSave').onclick = function() {
         var inbox = Number(card.getAttribute('data-inbox') || 0);
         var sum = price * ea;
         total += sum;
-        lines.push('▸ ' + name + ' | 바코드 ' + barcode + ' | ' + storage + ' | ' + volume + ' | 단가 ' + pkComma(price) + '원 | 입수 ' + (inbox || '-') + ' | 주문 ' + pkComma(ea) + 'EA | 합계 ' + pkComma(sum) + '원 | 주문단위 ' + (moq || '-'));
+        var mode = cm ? (card.getAttribute('data-mode') || '') : '';
+        if (cm && !mode) { noMode.push(name); }
+        if (cm && !(ea > 0)) { noQty.push(name); }
+        if (mode === '풀필') { cntF++; } else if (mode === '직송') { cntD++; }
+        lines.push('▸ ' + name + ' | 바코드 ' + barcode + ' | ' + storage + ' | ' + volume + ' | 단가 ' + pkComma(price) + '원 | 입수 ' + (inbox || '-') + ' | 주문 ' + pkComma(ea) + 'EA | 합계 ' + pkComma(sum) + '원 | 주문단위 ' + (moq || '-') + (mode ? ' | 출고 ' + mode : ''));
       });
+      if (noMode.length) { alert('출고 구분(풀필 출고 / 직송)을 고르지 않은 품목이 있습니다.\n\n· ' + noMode.join('\n· ')); return; }
+      if (noQty.length) { alert('주문수량(EA)이 없는 품목이 있습니다.\n\n· ' + noQty.join('\n· ')); return; }
+      if (cm) {
+        var dLim = (function() { var f = addWorkdays(kstDate(), 2); return f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2); })();
+        if (date < dLim && !confirm('배송일 ' + date + '은 2영업일 전(D-2)이 지났습니다 (기준 ' + dLim + ' 이후).\n시너지 발주·입고가 배송일에 못 맞출 수 있습니다.\n\n그래도 요청할까요?')) { return; }
+      }
       if (!lines.length) {
         toast(bad ? '품목을 검색해서 선택하세요' : '품목을 1개 이상 추가하세요', '#c0392b');
         return;
       }
       var bigo = (document.getElementById('__wpPkBigo').value || '').trim();
-      var head = ['배송일: ' + date, '피킹구분: ' + typeEl.value, '품목수: ' + lines.length + '건', '합계금액: ' + pkComma(total) + '원'];
+      var head = ['배송일: ' + date, '피킹구분: ' + typeEl.value].concat(cm ? ['출고구분: 풀필 ' + cntF + ' / 직송 ' + cntD] : []).concat(['품목수: ' + lines.length + '건', '합계금액: ' + pkComma(total) + '원']);
       if (bigo) head.push('비고: ' + bigo);
       var detail = head.join('\n') + '\n' + lines.join('\n');
       doSubmit(detail);
@@ -4188,8 +4300,8 @@ document.getElementById('__wpSave').onclick = function() {
   } /* 수기피킹 업로드 기본양식(빈 템플릿) */
   function downloadPickingTemplate() {
     ensureXLSX().then(function() {
-      var head = ['바코드', '품목명', '출고기준', '용량', '단가', '입수박스', '박스수량', '주문단위', '주문수량(EA)', '합계'];
-      var ex = ['8809422043027', '[예시] 컨디션 헛개수_340ml', '상온', '340ml', 1840, 20, 1, 20, 20, 36800];
+      var head = ['바코드', '품목명', '출고기준', '용량', '단가', '입수박스', '박스수량', '주문단위', '주문수량(EA)', '합계', '출고구분(위펀커머스만 · 풀필/직송)'];
+      var ex = ['8809422043027', '[예시] 컨디션 헛개수_340ml', '상온', '340ml', 1840, 20, 1, 20, 20, 36800, '풀필'];
       var ws = XLSX.utils.aoa_to_sheet([head, ex]);
       ws['!cols'] = [{
         wch: 15
@@ -4211,6 +4323,8 @@ document.getElementById('__wpSave').onclick = function() {
         wch: 12
       }, {
         wch: 11
+      }, {
+        wch: 30
       }];
       var wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, '수기피킹');
@@ -5428,7 +5542,7 @@ document.getElementById('__wpSave').onclick = function() {
         last = '<td style="white-space:normal">' + _lastInner + '</td>';
       }
       var bn = it.branchId ? ('<a href="/office/sales/branch/' + esc(it.branchId) + '" target="_blank" style="color:#1f4e78;text-decoration:none">' + esc(it.branchName) + '</a>') : esc(it.branchName);
-      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:nowrap">' + esc(it.dept) + '</td>')) + '<td style="white-space:nowrap">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : '<span style="color:#CBD5E1">-</span>') + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
+      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:nowrap">' + esc(it.dept) + '</td>')) + '<td style="white-space:nowrap">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (cmCellHtml(it, admin) || memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : '<span style="color:#CBD5E1">-</span>') + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
     });
     h += '</tbody></table>';
     box.innerHTML = h;
@@ -5436,6 +5550,7 @@ document.getElementById('__wpSave').onclick = function() {
     items.forEach(function(it) {
       map[it.id] = it;
     });
+    cmBind(box, map);
     [].forEach.call(box.querySelectorAll('.__wpAp'), function(b) {
       b.onclick = function() {
         approve(map[b.getAttribute('data-id')], b);
@@ -5988,6 +6103,11 @@ document.getElementById('__wpSave').onclick = function() {
       }
     }
     var pick = (it.action === '수기피킹');
+    var cmP = pick && cmIs(it);
+    if (cmP) {
+      var cmL = cmLines(it.detail), cmNo = cmL.filter(function(x) { return !x.mode; });
+      if (cmNo.length) { alert('출고 구분이 없는 품목이 있습니다 — 요청내용 칸에서 풀필 출고 / 직송을 먼저 골라 주세요.\n\n· ' + cmNo.map(function(x) { return x.name; }).join('\n· ')); return; }
+    }
     var dtq = (it.action === '배송시간문의');
     /* 배송주기변경은 승인하는 순간 오피스에 반영된다 → 반영 희망일이 남았으면 그날 승인해야 한다 */
     /* 반영일이 아직 남은 주기변경 → 오피스는 그대로 두고 '예약승인'만 기록한다 */
@@ -6017,7 +6137,7 @@ document.getElementById('__wpSave').onclick = function() {
           '요청자가 "지금부터 바꿔달라"고 한 게 확실할 때만 진행하세요.\n(날짜만 당기려면 [날짜·내용 수정]에서 희망일을 고치는 게 안전합니다)\n\n그래도 지금 반영할까요?')) { return; }
       it._runBooked = true;
     }
-    var cfmMsg = (it.action === '배송취소') ? dcApproveMsg(it) : dtq ? ('[배송시간문의] 확인 회신\n' + (it.branchName || '') + '\n\n금일 배송 배정·완료시각·진열사진을 조회해 요청자에게 회신합니다.\n(오피스에 반영되는 것은 없습니다)\n\n진행할까요?') : pick ? ('[수기피킹] 완료 처리\n' + (it.branchName || '') + '\n\n피킹팀 처리 완료로 표시하고 요청자에게 알립니다.\n진행할까요?') : passthru ? ('[' + it.action + '] 검토 승인(접수)\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + (it._newCourse ? '\n코스변경 → ' + it._newCourse : '') + '\n\n승인하면 자회사 코드전달로 접수됩니다.\n반영예정일: ' + (d1Of(it) || workdayD1Str()) + (dayGap(d1Of(it)) > 0 ? ' (D-' + dayGap(d1Of(it)) + ' · 그날 전날까지 코드전달 엑셀에 안 담깁니다)' : '') + '\n진행할까요?') : ('[' + it.action + '] 승인 · 위펀 오피스에 반영\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + '\n\n진행할까요?');
+    var cfmMsg = (it.action === '배송취소') ? dcApproveMsg(it) : dtq ? ('[배송시간문의] 확인 회신\n' + (it.branchName || '') + '\n\n금일 배송 배정·완료시각·진열사진을 조회해 요청자에게 회신합니다.\n(오피스에 반영되는 것은 없습니다)\n\n진행할까요?') : cmP ? ('[위펀커머스 전산발주] 승인\n' + (it.branchName || '') + '\n배송일 ' + ((/배송일:\s*(\d{4}-\d{2}-\d{2})/.exec(it.detail || '') || [])[1] || '') + '\n\n' + cmLines(it.detail).map(function(x) { return '· ' + x.name + ' ' + x.ea + 'EA — ' + (x.mode === '풀필' ? '풀필 출고' : '직송'); }).join('\n') + '\n\n승인하면 시너지 상온 발주가 매입처별로 한 번 등록됩니다.\n(풀필 비고 「위펀커머스-루트원」 · 직송 비고 「위펀커머스-루트원/직송」)\n진행할까요?') : pick ? ('[수기피킹] 완료 처리\n' + (it.branchName || '') + '\n\n피킹팀 처리 완료로 표시하고 요청자에게 알립니다.\n진행할까요?') : passthru ? ('[' + it.action + '] 검토 승인(접수)\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + (it._newCourse ? '\n코스변경 → ' + it._newCourse : '') + '\n\n승인하면 자회사 코드전달로 접수됩니다.\n반영예정일: ' + (d1Of(it) || workdayD1Str()) + (dayGap(d1Of(it)) > 0 ? ' (D-' + dayGap(d1Of(it)) + ' · 그날 전날까지 코드전달 엑셀에 안 담깁니다)' : '') + '\n진행할까요?') : ('[' + it.action + '] 승인 · 위펀 오피스에 반영\n' + (it.branchName || '') + '\n' + addDow(it.detail || '') + '\n\n진행할까요?');
     if (!confirm(cfmMsg)) return;
     btn.disabled = true;
     var orig = btn.textContent;
@@ -6026,7 +6146,8 @@ document.getElementById('__wpSave').onclick = function() {
     if (rj) rj.disabled = true;
     runActionCore(it).then(function(note) {
       return decideReq(it.id, '완료', note || '', it.slackTs);
-    }).then(function() {
+    }).then(function(dj) {
+      if (cmP && dj && dj.po && dj.po.st !== 'done') { setTimeout(function() { alert('승인은 됐지만 시너지 발주는 들어가지 않았습니다.\n\n' + (dj.po.text || '') + '\n\n완료 목록에서 [시너지 발주 다시 보내기]를 누르거나 시너지에 직접 발주해 주세요.'); }, 50); }
       autoSentIfNotTarget(it);
       toast(dtq ? '✓ 배송시간 확인 회신됐습니다' : pick ? '✓ 수기피킹 완료 처리됐습니다' : (passthru ? ('✓ ' + it.action + ' 접수 · ' + (d1Of(it) || workdayD1Str()) + ' 반영 예정') : ('✓ ' + it.action + ' 완료 처리됐습니다')), '#0a7d47');
       afterDecide(it.id);
