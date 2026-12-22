@@ -4982,8 +4982,9 @@ document.getElementById('__wpSave').onclick = function() {
     h += '<tr><td style="' + td + 'text-align:center;font-weight:800;border-bottom:0">판단</td><td colspan="2" style="' + td + 'border-bottom:0;word-break:keep-all;white-space:normal;color:#334155">' + esc(j.v === '항목' ? aijNewWhy(fl) : j.why) + '</td><td style="' + td + 'text-align:center;white-space:nowrap;font-weight:800;border-bottom:0;color:' + finC + '">' + esc(fin) + '</td></tr>';
     return h + '</tbody></table>';
   }
-  function aijBindDetail(sp, id) {
-    var j = AIJ_SHOWN[id];
+  function aijBindDetail(sp, id, map) {
+    map = map || AIJ_SHOWN;
+    var j = map[id];
     if (!sp || !j || !j.st || !j.st.length) return;
     sp.style.cursor = 'pointer';
     sp.title = '누르면 판단 과정을 봅니다';
@@ -4994,7 +4995,7 @@ document.getElementById('__wpSave').onclick = function() {
       if (!tr) return;
       var nx = tr.nextSibling;
       if (nx && nx.className === '__wpAijD') { nx.parentNode.removeChild(nx); return; }
-      var cur = AIJ_SHOWN[id];
+      var cur = map[id];
       if (!cur || !cur.st) return;
       var d = document.createElement('tr');
       d.className = '__wpAijD';
@@ -5011,7 +5012,87 @@ document.getElementById('__wpSave').onclick = function() {
   try { AIJ_PREVIEW = window.__wpAijPreview === 1; AIJ_PV_ON = AIJ_PREVIEW; } catch (_pv) {}
   function aijPast(it) { return AIJ_PREVIEW && !!it && (it.status === '완료' || it.status === '반려'); }
   function aijTarget(it) { return !!it && !!AIJ_SHOW[it.action] && ((it.status === '대기' && !bookedDate(it)) || aijPast(it)); }
+  /* ── 처리된 건 · 판단이 없는 건의 AI 판단 칸 (26.12.22) ──
+     · 실시간 대조 기록이 있으면 처리 당시 AI가 보여 준 판단을 그대로 (「처리 당시」)
+     · 기록이 없으면 지금 기준을 처리 시각 기준으로 적용 (「소급」, 저장하지 않음)
+     · 판단이 없는 줄은 왜 없는지 사유를 적는다 */
+  function aijNoneHtml(why) { return '<div style="line-height:1.45;font-size:12px;color:#94a3b8;word-break:keep-all;white-space:normal"><div style="white-space:nowrap">판단 : 없음</div><div>사유 : ' + esc(why) + '</div></div>'; }
+  function aijNoneWhy(it) {
+    if (!it) return '';
+    if (!AIJ_REC[it.action]) return 'AI 판단 대상이 아닌 작업 (' + it.action + ')';
+    if (it.status === '취소') return '요청자가 취소한 건';
+    if (it.status === '대기' && bookedDate(it)) return '예약승인된 건 · 반영일 대기';
+    return '';
+  }
+  function aijPastSlot(it) {
+    var w = aijNoneWhy(it);
+    if (w && !(it.status === '대기' && AIJ_REC[it.action])) return aijNoneHtml(w);   /* 예약승인 건은 처리 당시 기록이 있을 수 있어 조회한다 */
+    return '<div class="__wpAijP" data-id="' + esc(it.id) + '"><div style="font-size:11px;color:#CBD5E1">확인 중…</div></div>';
+  }
+  function aijPastHtml(r, live) {
+    var x = aijX(r), fl = x.flags || [], grp = AIJ_REC[r.action];
+    var tag = '<span style="color:#94a3b8;font-weight:400;font-size:11px"> (' + (live ? '처리 당시' : '소급') + ')</span>';
+    var lab, col, why = r.why || '';
+    if (r.ai === '승인') { lab = '승인'; col = '#0a7d47'; }
+    else if (r.ai === '반려') { lab = '반려'; col = '#c0392b'; }
+    else if (r.ai === '미확인') { lab = '당시 값 없음'; col = '#94a3b8'; why = '위펀오피스 값이 필요한 판단 · 처리 뒤라 확인하지 못함 (값 없이 본 판단: ' + (x.aiRaw || '-') + ' · ' + (r.why || '-') + ')'; }
+    else if (r.ai === '항목') { lab = fl.length ? '사람 확인' : '이상 없음'; col = fl.length ? '#475569' : '#0a7d47'; why = aijNewWhy(fl); }
+    else if (r.ai === '답변') { lab = '조회 답변'; col = '#1f4e78'; }
+    else if (r.ai === '기록') { lab = '없음'; col = '#94a3b8'; why = '배송VOC는 판단하지 않고 원인 · 조치만 기록' + ((x.vocCause || x.vocAct) ? ' (원인: ' + (x.vocCause || '-') + ' · 조치: ' + (x.vocAct || '-') + ')' : ''); }
+    else { lab = '사람 확인'; col = '#475569'; }
+    var judged = r.ai === '승인' || r.ai === '반려';
+    var real = '<div style="color:#64748b">실제 : <b style="color:#334155">' + esc(aijActLabel(r)) + '</b>' + (judged ? ' · <b style="color:' + (aijIsHit(r) ? '#0a7d47' : '#c0392b') + '">' + (aijIsHit(r) ? '일치' : '불일치') + '</b>' : '') + '</div>';
+    return '<div style="line-height:1.45;font-size:12.5px;word-break:keep-all;white-space:normal"><div style="white-space:nowrap"><span style="color:#64748b">판단 : </span><b style="color:' + col + '">' + lab + '</b>' + tag + '</div>' +
+      (why ? '<div style="color:#334155"><span style="color:#64748b">사유 : </span>' + esc(why) + '</div>' : '') + real +
+      ((r._st && r._st.length) ? '<div style="color:#2563EB;font-size:11.5px;margin-top:1px">판단 과정 ▾</div>' : '') + '</div>';
+  }
+  var AIJ_LIVE = { key: '', t: 0, map: null, p: null };   /* 실시간 대조 기록 (기간별 3분 캐시) */
+  function aijLiveMap(from, to) {
+    var key = from + '|' + to;
+    if (AIJ_LIVE.map && AIJ_LIVE.key === key && Date.now() - AIJ_LIVE.t < 180000) return Promise.resolve(AIJ_LIVE.map);
+    if (AIJ_LIVE.p && AIJ_LIVE.pkey === key) return AIJ_LIVE.p;
+    AIJ_LIVE.pkey = key;
+    AIJ_LIVE.p = api({ e: 'aij_list', from: from, to: to }).then(function(j) {
+      var m = {};
+      ((j && j.logs) || []).forEach(function(r) { m[r.id] = r; });
+      AIJ_LIVE.map = m; AIJ_LIVE.key = key; AIJ_LIVE.t = Date.now(); AIJ_LIVE.p = null;
+      return m;
+    }).catch(function() { AIJ_LIVE.p = null; return null; });
+    return AIJ_LIVE.p;
+  }
+  function aijPastBadges(box, items) {
+    var q = items.filter(function(it) { return it && AIJ_REC[it.action] && !aijTarget(it) && it.status !== '취소'; });
+    if (!q.length) return;
+    function slot(it) { return box.querySelector('.__wpAijP[data-id="' + it.id + '"]'); }
+    /* 실시간 기록은 처리한 날에 남는다 — 접수일이 가장 이른 날부터 오늘까지 한 번에 받는다 */
+    var from = q.map(function(it) { return String(it.ts || '').slice(0, 10); }).filter(Boolean).sort()[0] || todayStr();
+    if (from < '2026-12-10') from = '2026-12-10';   /* 대조 기록은 12/10부터 있다 */
+    /* 끝 날짜 = 화면에 있는 건의 가장 늦은 처리일 (예약승인 대기 건이 있으면 오늘) — 필요한 기간만 읽는다 */
+    var to = q.some(function(it) { return it.status === '대기'; }) ? todayStr() : (q.map(function(it) { return String(it.decidedTs || '').replace('T', ' ').slice(0, 10); }).filter(Boolean).sort().pop() || todayStr());
+    Promise.all([to < from ? Promise.resolve({}) : aijLiveMap(from, to), q.some(function(it) { return AIJ_SCHED[it.action]; }) ? aijPriorDone() : Promise.resolve([])]).then(function(rs) {
+      if (!document.body.contains(box)) return;
+      var live = rs[0], seen = {}, all = [];
+      items.concat(rs[1] || []).forEach(function(x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
+      all.sort(function(a, b) { return String(a.ts || '').localeCompare(String(b.ts || '')); });
+      q.forEach(function(it) {
+        var sp = slot(it);
+        if (!sp) return;
+        var r = live && live[it.id];
+        if (r) { sp.innerHTML = aijPastHtml(r, true); return; }
+        var grp = AIJ_REC[it.action];
+        if (it.status === '대기') { sp.innerHTML = aijNoneHtml(aijNoneWhy(it) || (grp === 'voc' ? '배송VOC는 판단하지 않고 승인할 때 고른 원인 · 조치만 기록' : '판단 전')); return; }
+        if (grp === 'voc') { sp.innerHTML = aijNoneHtml('배송VOC는 판단하지 않고 원인 · 조치만 기록 (12/10 전 처리 건은 기록 없음)'); return; }
+        if (grp === 'dt') { sp.innerHTML = aijNoneHtml('배송시간문의는 판단하지 않고 조회 결과로 답변'); return; }
+        var b = aijBackOne(it, all, true);
+        if (!b) { sp.innerHTML = aijNoneHtml(live ? '처리 시각 기록이 없어 판단할 수 없음' : '대조 기록을 불러오지 못함'); return; }
+        sp.innerHTML = aijPastHtml(b, false);
+        if (b._st && b._st.length) { AIJ_PASTJ[it.id] = { v: b.ai === '미확인' ? '확인' : b.ai, why: b.ai === '미확인' ? '당시 값 없음 (값 없이 본 판단: ' + (aijX(b).aiRaw || '-') + ')' : b.why, x: aijX(b), st: b._st }; aijBindDetail(sp, it.id, AIJ_PASTJ); }
+      });
+    }).catch(function() {});
+  }
+  var AIJ_PASTJ = {};
   function aijBadges(box, items) {
+    aijPastBadges(box, items);
     /* 대조 기록 대상(배송VOC 포함)은 판단 칸이 없어도 요청 내용을 잡아 둔다 */
     items.forEach(function(it) { if (it && it.status === '대기' && AIJ_REC[it.action] && !bookedDate(it)) AIJ_ITEMS[it.id] = it; });
     var q = items.filter(aijTarget);
@@ -5293,6 +5374,28 @@ document.getElementById('__wpSave').onclick = function() {
       return out;
     });
   }
+  /* 처리된 한 건에 지금 기준을 처리 시각 기준으로 적용한 대조 줄(실시간 기록과 같은 모양). 판단할 수 없으면 null. keepSt 면 판단 과정도 같이 돌려준다 */
+  function aijBackOne(it, all, keepSt) {
+    if (!it || (it.status !== '완료' && it.status !== '반려') || !AIJ_BACK_GRP[AIJ_REC[it.action]]) return null;
+    var ts = String(it.decidedTs || '').replace('T', ' ').slice(0, 16);
+    var day = ts.slice(0, 10);
+    if (!day) return null;
+    var j;
+    try { j = aijFull(it, { prior: all, priorNew: all, row: null, past: true }); } catch (e) { j = null; }
+    if (!j) return null;
+    var act = it.status === '완료' ? '승인' : '반려', x = {};
+    try { x = JSON.parse(JSON.stringify(j.x || {})); } catch (e2) {}
+    var ai = j.v, why = j.why;
+    var noOff = ai === '승인' && (j.ns || AIJ_SYN[it.action]);
+    if (noOff) { x.pastNoOffice = 1; x.aiRaw = ai; ai = '미확인'; }
+    x.reqTs = String(it.ts || ''); x.back = 1;
+    if (it.action === AIJ_NEW && act !== '승인') { x.rejCat = aijNewRejCat(it.adminNote); x.flagHit = (AIJ_NEW_CAT_FLAG[x.rejCat] && (x.flags || []).indexOf(AIJ_NEW_CAT_FLAG[x.rejCat]) > -1) ? 1 : 0; }
+    var hit = (ai === '승인' || ai === '반려') ? (((ai === '승인') === (act === '승인')) ? 1 : 0) : -1;
+    var r = { id: it.id, ts: ts, day: day, action: it.action, branch: it.branchName || '', code: it.hot || '', ai: ai, why: why, act: act,
+      fixed: /수정반영/.test(String(it.adminNote || '')) ? 1 : 0, ok: hit, note: String(it.adminNote || ''), admin: it.admin || '', extra: JSON.stringify(x) };
+    if (keepSt) r._st = j.st;
+    return r;
+  }
   function aijBackLogs(from, to, skip) {
     /* 처리일이 기간 안인 건을 찾으려고 접수일은 62일 앞부터 받는다 */
     return aijBackList(aijYmdAdd(from, -62), to).then(function(items) {
@@ -5300,24 +5403,10 @@ document.getElementById('__wpSave').onclick = function() {
       var all = items.slice().sort(function(a, b) { return String(a.ts || '').localeCompare(String(b.ts || '')); });
       var out = [];
       all.forEach(function(it) {
-        if (it.status !== '완료' && it.status !== '반려') return;
         if (skip && skip[it.id]) return;
-        var ts = String(it.decidedTs || '').replace('T', ' ').slice(0, 16);
-        var day = ts.slice(0, 10);
-        if (!day || day < from || day > to) return;
-        var j;
-        try { j = aijFull(it, { prior: all, priorNew: all, row: null, past: true }); } catch (e) { j = null; }
-        if (!j) return;
-        var act = it.status === '완료' ? '승인' : '반려', x = {};
-        try { x = JSON.parse(JSON.stringify(j.x || {})); } catch (e2) {}
-        var ai = j.v, why = j.why;
-        var noOff = ai === '승인' && (j.ns || AIJ_SYN[it.action]);
-        if (noOff) { x.pastNoOffice = 1; x.aiRaw = ai; ai = '미확인'; }
-        x.reqTs = String(it.ts || ''); x.back = 1;
-        if (it.action === AIJ_NEW && act !== '승인') { x.rejCat = aijNewRejCat(it.adminNote); x.flagHit = (AIJ_NEW_CAT_FLAG[x.rejCat] && (x.flags || []).indexOf(AIJ_NEW_CAT_FLAG[x.rejCat]) > -1) ? 1 : 0; }
-        var hit = (ai === '승인' || ai === '반려') ? (((ai === '승인') === (act === '승인')) ? 1 : 0) : -1;
-        out.push({ id: it.id, ts: ts, day: day, action: it.action, branch: it.branchName || '', code: it.hot || '', ai: ai, why: why, act: act,
-          fixed: /수정반영/.test(String(it.adminNote || '')) ? 1 : 0, ok: hit, note: String(it.adminNote || ''), admin: it.admin || '', extra: JSON.stringify(x) });
+        var r = aijBackOne(it, all);
+        if (!r || r.day < from || r.day > to) return;
+        out.push(r);
       });
       return out;
     });
@@ -5730,7 +5819,7 @@ document.getElementById('__wpSave').onclick = function() {
       ['상태', 60],
       [admin ? '처리' : '처리결과', admin ? 178 : 150]
     ];
-    var aiCol = !!admin && items.some(aijTarget);   /* AI 판단 칸 — 대기 중인 배송요청 5종이 있을 때만 「상태」 왼쪽에 둔다 */
+    var aiCol = !!admin && items.some(function(x) { return x && AIJ_REC[x.action]; });   /* AI 판단 칸 — 판단 · 기록 대상 작업이 한 건이라도 있으면 「상태」 왼쪽에 둔다. 판단이 없는 줄에는 사유를 적는다 (26.12.22) */
     if (aiCol) { cols.splice(cols.length - 2, 0, ['AI 판단', 170]); }
     if (sel) { cols.unshift(['<input type="checkbox" id="__wpSelAll" title="전체 선택/해제" style="cursor:pointer">', 30]); }
     var h = '<table class="wp-tbl" style="table-layout:fixed;width:100%"><thead><tr>' + cols.map(function(c) {
@@ -5788,7 +5877,7 @@ document.getElementById('__wpSave').onclick = function() {
         last = '<td style="white-space:normal">' + _lastInner + '</td>';
       }
       var bn = it.branchId ? ('<a href="/office/sales/branch/' + esc(it.branchId) + '" target="_blank" style="color:#1f4e78;text-decoration:none">' + esc(it.branchName) + '</a>') : esc(it.branchName);
-      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.dept) + '</td>')) + '<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (cmCellHtml(it, admin) || memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : '<span style="color:#CBD5E1">-</span>') + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
+      h += '<tr data-id="' + esc(it.id) + '">' + (sel ? ('<td><input type="checkbox" class="__wpSel" data-id="' + esc(it.id) + '" style="cursor:pointer"></td>') : '') + '<td style="white-space:nowrap;color:#64748b">' + esc(fmtTs(it.ts)) + '</td>' + (cn ? ('<td style="white-space:nowrap"><select class="__wpNotice" data-id="' + esc(it.id) + '" style="display:inline-block;width:78px;height:30px;line-height:1;font-size:12.5px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;vertical-align:top;box-sizing:border-box"><option value=""' + (String(it.custNotice || '') === '완료' ? '' : ' selected') + '></option><option value="완료"' + (String(it.custNotice || '') === '완료' ? ' selected' : '') + '>완료</option></select></td>') : ('<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.dept) + '</td>')) + '<td style="white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.3">' + esc(it.name) + '</td>' + '<td style="white-space:normal;word-break:break-word;line-height:1.25;font-weight:600">' + esc(it.action) + ((admin && it.status === '대기' && /^배송(주기변경|일정생성|일정변경|일정삭제|취소)$/.test(it.action)) ? '<br><span class="__wpDvT" data-id="' + esc(it.id) + '" style="font-weight:400;color:#CBD5E1;font-size:10.5px">배송방법…</span>' : '') + ((codeGubun(it.action) || it.action === '배송주기변경') ? d1Badge(it) : '') + ((it.action === '배송메모' && memoOnce(it.detail).t) ? '<div style="margin-top:4px;display:inline-block;padding:2px 8px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;white-space:nowrap">📌 1회성</div>' : '') + (bookedDate(it) ? ('<div style="margin-top:3px;display:inline-block;padding:1px 7px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800">✓ 예약 · ' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동반영</div>') : '') + '</td>' + '<td style="white-space:nowrap">' + esc(it.hot || '-') + '</td>' + '<td style="word-break:break-word;line-height:1.35">' + bn + '</td>' + '<td style="color:#334155;white-space:normal;word-break:break-word;line-height:1.5;">' + (cmCellHtml(it, admin) || memoOnceHtml(it) || addDow(esc(it.action === DD_ACTION ? ddPretty(it.detail) : it.detail)).replace(/\n/g, '<br>').split(' · ').map(function(_p, _i, _a) { return (_i > 0 && /^변경/.test(_p) && /^기존/.test(_a[_i - 1]) ? '<div style="height:7px"></div>' : '') + _p; }).join('<br>')) + '</td>' + (aiCol ? ('<td style="white-space:normal;line-height:1.35">' + (aijTarget(it) ? aijSlot(it) : aijPastSlot(it)) + '</td>') : '') + '<td style="white-space:nowrap">' + pill((it.status === '대기' && bookedDate(it)) ? '예약' : it.status) + '</td>' + last + '</tr>';
     });
     h += '</tbody></table>';
     box.innerHTML = h;
