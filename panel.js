@@ -2714,6 +2714,8 @@
           var _nv = document.getElementById('__wpf_메모내용').value;
           var _ot = String(_1t.value || '').replace(/·/g, ',').trim(), _od = _1d.value || '';
           if (_od && !_ot) { alert('1회성 요청 내용을 적어주세요. (대상 배송일만 고르고 내용이 비어 있어요)'); return; }
+          /* 1회성 요청은 대상 배송일이 있어야 그날 그 거래처를 가는 기사에게 전달된다 — 내용만 적고 날짜가 비면 받지 않는다 (26.12.24) */
+          if (_ot && !_od) { alert('1회성 요청의 「대상 배송일」을 골라주세요.\n(어느 배송분에 해당하는 요청인지 날짜가 있어야 기사에게 전달됩니다)'); try { _1d.focus(); } catch (_fe) {} return; }
           if (!_ot && _nv.trim() === String(_cur || '').trim()) { alert('바뀐 내용이 없어요. 배송메모를 고치거나 1회성 요청사항을 적어주세요.'); return; }
           doSubmit('기존메모: ' + (_cur || '(없음)') + (_ot ? (_od ? ' · 1회성배송일: ' + _od : '') + ' · 1회성요청: ' + _ot : '') + ' · 변경메모: ' + _nv);
         };
