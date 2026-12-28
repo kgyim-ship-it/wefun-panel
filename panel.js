@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261228-1545t';
+  var PANEL_BUILD = '20261228-1556t';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -2508,6 +2508,7 @@
       return;
     }
     var spec = ACTIONS[action];
+    if (IS_ADMIN && !edit) { aijDirectWarm(action, br); }   /* 「바로 반영」 때 남길 AI 판단용 값 미리 읽기 */
     var box = document.getElementById('__wpForm');
     document.getElementById('__wpQr').style.display = 'none';
     var meta = '<div class="wp-meta"><b>거래처</b> ' + esc(br.name) + ' · 점포코드 ' + esc(br.hot) + (br.cold ? '/' + esc(br.cold) : '') + ' · 담당코스 ' + esc(br.course || '-') + '<br><span style="color:#94a3b8">' + esc(br.addr || '') + '</span><br><b>요청자</b> ' + esc(REQ.dept) + ' / ' + esc(REQ.name) + ' (' + esc(REQ.email) + ')</div>';
@@ -4884,10 +4885,11 @@ document.getElementById('__wpSave').onclick = function() {
   function aijNz(s) { return String(s || '').replace(/\(.*?\)/g, '').replace(/\s+/g, ''); }
 
   /* ── 위펀오피스 거래처 목록 한 줄(서비스 정보 · 배송방법 · 코스 · 주소 · 거래처명) — 조회만. 3분 캐시 ── */
-  var AIJ_OFF = {};
+  var AIJ_OFF = {}, AIJ_OFFP = {};   /* AIJ_OFFP = 조회 중인 것 (같은 거래처를 동시에 두 번 조회하지 않는다) */
   function aijOfficeRow(it) {
     var key = aijKey(it), c = AIJ_OFF[key];
     if (c && Date.now() - c.t < 180000) return Promise.resolve(c.v);
+    if (AIJ_OFFP[key]) return AIJ_OFFP[key];
     function find(kw) {
       if (!kw) return Promise.resolve(null);
       return fetch('/office/sales/branch?size=50&page=1&searchYN=Y&searchKeyword=' + encodeURIComponent(kw)).then(function(r) { return r.text(); }).then(function(html) {
@@ -4903,8 +4905,10 @@ document.getElementById('__wpSave').onclick = function() {
         return hit;
       });
     }
-    return find(it.hot).then(function(r) { return r || find(it.branchName); }).catch(function() { return null; })
-      .then(function(v) { AIJ_OFF[key] = { t: Date.now(), v: v }; return v; });
+    var pr = find(it.hot).then(function(r) { return r || find(it.branchName); }).catch(function() { return null; })
+      .then(function(v) { AIJ_OFF[key] = { t: Date.now(), v: v }; delete AIJ_OFFP[key]; return v; });
+    AIJ_OFFP[key] = pr;
+    return pr;
   }
   /* '스낵24 :활동 / 커피24 :활동' → [{ t: '스낵24', s: '활동' }, …] */
   function aijSvcList(svc) {
@@ -5405,6 +5409,16 @@ document.getElementById('__wpSave').onclick = function() {
       }
       return Promise.race([work.catch(function() { return null; }), new Promise(function(rs) { setTimeout(function() { rs(null); }, 5000); })]);
     } catch (e) { return Promise.resolve(null); }
+  }
+  /* 물류팀이 요청 창을 열 때 판단에 쓸 위펀오피스 값을 미리 읽어 둔다 — 「바로 반영」을 누른 뒤 기다리지 않게 (조회만 · 3분 캐시) */
+  function aijDirectWarm(action, br) {
+    try {
+      var g = aijGrpOf(action);
+      if (!br || !AIJ_SHOW[action] || (g !== 'deliv' && g !== 'syn')) return;
+      var it = { action: action, hot: br.hot || '', branchId: br.id || '', branchName: br.name || '' };
+      if (AIJ_SYN[action]) { aijOfficeRow(it).catch(function() {}); }
+      else if (AIJ_SCHED[action]) { aijPriorDone().catch(function() {}); aijSchedOf(it).catch(function() {}); }
+    } catch (e) {}
   }
   function aijDirectSet(id, o, j) {   /* 요청 번호가 나온 뒤 — 미리 구한 판단을 그 번호에 붙여 둔다 (기록은 decideReq 가 한다) */
     try {
