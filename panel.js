@@ -316,7 +316,26 @@
   /* 예약 배송메모 — 예약해 둔 사이 위펀오피스 메모가 요청 당시(기존메모)와 달라졌으면 덮어쓰지 않는다 */
   function memoHeld(it) { return /·\s*예약보류:/.test(String((it && it.detail) || '')); }
   function memoNorm(v) { v = String(v == null ? '' : v).replace(/\r/g, ''); if (v.trim() === '(없음)') v = ''; return v.split('\n').map(function(x) { return x.replace(/\s+$/, ''); }).join('\n').trim(); }
-  var MEMO_DRIFT_MSG = '⛔ 예약해 둔 사이 위펀오피스 배송메모가 바뀌었습니다.\n그대로 반영하면 그 사이 바뀐 내용이 지워집니다.\n\n[날짜·내용 수정]에서 지금 메모를 확인하고 다시 저장해 주세요.';
+  var MEMO_DRIFT_MSG = '⛔ 예약해 둔 사이, 이 요청이 고치려던 줄이 위펀오피스 배송메모에서 바뀌었습니다.\n자동으로 합칠 수 없어 반영하지 않았습니다.\n\n[날짜·내용 수정]에서 지금 메모를 확인하고 다시 저장해 주세요.';
+  /* 예약 메모 적용 (26.12.28): 메모 전체를 바꾸지 않고, 요청에서 바뀐 줄만 지금 메모에 적용한다.
+     om = 요청 당시 메모, nm = 요청한 새 메모, cur = 지금 오피스 메모.
+     추가한 줄(nm 에만 있는 줄)은 지금 메모 끝에 붙이고, 지운 줄(om 에만 있는 줄)은 지금 메모에서 뺀다. 그 사이 바뀐 다른 줄은 그대로 둔다.
+     지우려던 줄이 지금 메모에 없으면(그 사이 그 줄이 바뀜) conflict 에 담아 돌려준다 — 그때만 사람이 본다. */
+  function memoMerge(om, nm, cur) {
+    function L(v) { return String(v == null ? '' : v).replace(/\r/g, '').split('\n'); }
+    function K(x) { return String(x).replace(/\s+/g, ' ').trim(); }
+    if (String(om == null ? '' : om).trim() === '(없음)') om = '';
+    var o = L(om), n = L(nm), c = L(cur), oS = {}, nS = {}, cS = {};
+    o.forEach(function(x) { if (K(x)) oS[K(x)] = 1; });
+    n.forEach(function(x) { if (K(x)) nS[K(x)] = 1; });
+    c.forEach(function(x) { if (K(x)) cS[K(x)] = 1; });
+    var del = Object.keys(oS).filter(function(k) { return !nS[k]; });
+    var conflict = del.filter(function(k) { return !cS[k]; });
+    var dS = {}; del.forEach(function(k) { dS[k] = 1; });
+    var out = c.filter(function(x) { return !dS[K(x)]; }), addN = 0, seen = {};
+    n.forEach(function(x) { var k = K(x); if (!k || oS[k] || cS[k] || seen[k]) return; seen[k] = 1; out.push(String(x).replace(/\s+$/, '')); addN++; });
+    return { text: out.join('\n').replace(/^\n+|\s+$/g, ''), add: addN, del: del.length - conflict.length, conflict: conflict };
+  }
 
   function d1Badge(it) {   /* 목록에 붙는 '9-29 반영 (D-19)' 배지 */
     var d = d1Of(it);
@@ -1298,7 +1317,7 @@
 
   /* ── 예약 자동 반영 ──
      예약(반영 희망일이 남은 주기변경 · 배송메모)은 반영일 오전 10시에 자동으로 오피스에 반영한다.
-     예약 배송메모는 그 사이 오피스 메모가 바뀌었으면 반영하지 않고 「예약보류」 표시만 남긴다(사람이 확인).
+     예약 배송메모는 그 사이 오피스 메모가 바뀌었으면 바뀐 줄만 적용한다. 고치려던 줄이 바뀌어 합칠 수 없으면 반영하지 않고 「예약보류」 표시만 남긴다(사람이 확인).
      서버는 오피스에 로그인할 수 없으니, 그 시각에 관리자 패널이 열려 있는 브라우저가 대신 돌린다.
      10시에 아무도 안 열려 있으면 그 뒤 처음 여는 패널이 돌린다. (월~금 매일 여는 업무라 사실상 10시) */
   var AUTO_HOUR = 10;
@@ -1340,9 +1359,9 @@
               return decideReq(it.id, '완료', (note || '') + ' · 예약 자동반영', it.slackTs);
             }).then(function() { ok++; });
           }).catch(function(e) {
-            if (e && e.memoDrift) {   /* 예약 메모: 그 사이 오피스 메모가 바뀜 → 다시 시도하지 않게 보류 표시를 남기고 사람에게 넘긴다 */
+            if (e && e.memoDrift) {   /* 예약 메모: 고치려던 줄이 그 사이 바뀜 → 다시 시도하지 않게 보류 표시를 남기고 사람에게 넘긴다 */
               held.push(it.branchName || it.id);
-              return editDetail(it.id, base + ' · 예약보류: 기존 메모 바뀜 ' + fmtTs(now()).slice(0, 5), REQ.name || '').catch(function() {});
+              return editDetail(it.id, base + ' · 예약보류: 고치려던 줄이 바뀜 ' + fmtTs(now()).slice(0, 5), REQ.name || '').catch(function() {});
             }
             fails.push((it.branchName || it.id) + ' — ' + ((e && e.message) || e));
             /* 실패하면 선점 표시를 걷어낸다 — 안 걷으면 '진행 중'으로 보여 영영 다시 안 돈다 */
@@ -1353,7 +1372,7 @@
       return ch.then(function() {
         toast('✓ 예약 자동 반영 ' + ok + '건' + (fails.length ? ' / 실패 ' + fails.length : '') + (held.length ? ' / 보류 ' + held.length : ''), (fails.length || held.length) ? '#b45309' : '#0a7d47');
         if (fails.length) { alert('예약 자동 반영 실패 ' + fails.length + '건 — [예약] 탭에 남아 있습니다.\n\n' + fails.join('\n')); }
-        if (held.length) { alert('예약 배송메모 ' + held.length + '건은 자동 반영하지 않았습니다.\n예약해 둔 사이 위펀오피스 메모가 바뀌어, 그대로 반영하면 그 내용이 지워집니다.\n\n' + held.join('\n') + '\n\n[배송요청검토 › 예약]에서 [날짜·내용 수정]으로 확인해 주세요.'); }
+        if (held.length) { alert('예약 배송메모 ' + held.length + '건은 자동 반영하지 않았습니다.\n예약해 둔 사이, 요청이 고치려던 줄이 위펀오피스 메모에서 바뀌어 자동으로 합칠 수 없습니다.\n\n' + held.join('\n') + '\n\n[배송요청검토 › 예약]에서 [날짜·내용 수정]으로 확인해 주세요.'); }
         if (document.getElementById('__wpRevList')) { try { viewReview(); } catch (_vr) {} }
       });
     }).catch(function() {}).then(function() { window.__wpAutoBusy = false; });
@@ -3945,9 +3964,9 @@ document.getElementById('__wpSave').onclick = function() {
       var h = '';
       if (heldBk.length) {
         h += '<div style="margin:8px 0;padding:11px 14px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;font-size:13px;color:#991B1B;line-height:1.7">' +
-          '<b>⚠ 예약 배송메모 자동 반영 보류 ' + heldBk.length + '건</b> <span style="font-size:12px;opacity:.85">(예약해 둔 사이 위펀오피스 메모가 바뀜)</span><br>' +
+          '<b>⚠ 예약 배송메모 자동 반영 보류 ' + heldBk.length + '건</b> <span style="font-size:12px;opacity:.85">(예약해 둔 사이, 고치려던 줄이 위펀오피스 메모에서 바뀜)</span><br>' +
           '<span style="font-size:12.5px">' + esc(names(heldBk, 6)) + '</span><br>' +
-          '<span style="font-size:12.5px">[예약] 탭에서 <b>[날짜·내용 수정]</b>으로 지금 메모를 확인하고 다시 저장해 주세요. 그대로 반영하면 그 사이 바뀐 내용이 지워집니다.</span></div>';
+          '<span style="font-size:12.5px">[예약] 탭에서 <b>[날짜·내용 수정]</b>으로 지금 메모를 확인하고 다시 저장해 주세요.</span></div>';
       }
       if (dueBk.length) {
         h += '<div style="margin:8px 0;padding:11px 14px;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;font-size:13px;color:#065F46;line-height:1.7">' +
@@ -5999,7 +6018,7 @@ document.getElementById('__wpSave').onclick = function() {
                희망일 전에 누르면 오피스가 오늘부터 주기를 다시 만들어 그 사이 배송도 바뀐다 → 경고색 */
             var _early = dayGap(bookedDate(it)) > 0, _bm = it.action === '배송메모', _hold = _bm && memoHeld(it);
             last = '<td style="white-space:normal;line-height:2.1"><button class="wp-act __wpAp" data-id="' + esc(it.id) + '" style="border-color:' + (_early ? '#b45309;color:#b45309' : '#0a7d47;color:#0a7d47;font-weight:800') + '">' + (_early ? '⚠ 지금 반영' : '▶ 지금 반영') + '</button><button class="wp-act __wpFix" data-id="' + esc(it.id) + '" style="border-color:#1f4e78;color:#1f4e78">날짜·내용 수정</button><button class="wp-act __wpRj" data-id="' + esc(it.id) + '" style="border-color:#c0392b;color:#c0392b">반려</button>' +
-              (_hold ? '<div style="font-size:11px;color:#b91c1c;font-weight:700;line-height:1.4;margin-top:2px">⚠ 자동 반영 보류 · 그 사이 메모가 바뀜 → [날짜·내용 수정]에서 확인 후 저장</div>' :
+              (_hold ? '<div style="font-size:11px;color:#b91c1c;font-weight:700;line-height:1.4;margin-top:2px">⚠ 자동 반영 보류 · 고치려던 줄이 그 사이 바뀜 → [날짜·내용 수정]에서 확인 후 저장</div>' :
                _early ? '<div style="font-size:11px;color:#b45309;line-height:1.4;margin-top:2px">' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동 반영 예정 · 지금 누르면 <b>오늘부터</b> 새 ' + (_bm ? '메모' : '주기') + '로 바뀝니다</div>' :
                         '<div style="font-size:11px;color:#0a7d47;line-height:1.4;margin-top:2px">반영일 도래 · 10시에 자동으로 돌아가며 지금 눌러도 됩니다</div>') + '</td>';
           } else {
@@ -6299,13 +6318,21 @@ document.getElementById('__wpSave').onclick = function() {
       var _onceN = _mo.t ? ' · 1회성 요청 전달' + (_mo.d ? '(' + _mo.d.slice(5).replace('-', '/') + ')' : '') : '';
       /* 메모는 그대로고 1회성 요청만 있는 건 — 오피스는 건드리지 않는다 */
       if (_mo.t && _om != null && (_om === '(없음)' ? '' : _om).trim() === String(_nm).trim()) return Promise.resolve('메모 변경 없음' + _onceN);
+      var _mNote = '메모 반영';
       return getForm(it.branchId).then(function(f) {
-        /* 예약 메모: 예약해 둔 사이 오피스 메모가 요청 당시와 달라졌으면 덮어쓰지 않는다 (자동 반영 · [지금 반영] 공통) */
-        if (bookedOf(it) && _om != null && memoNorm(getVal(f, 'parkingMemo') || '') !== memoNorm(_om)) { var _de = new Error(MEMO_DRIFT_MSG); _de.memoDrift = true; throw _de; }
+        /* 예약 메모: 예약해 둔 사이 오피스 메모가 요청 당시와 달라졌으면 메모 전체를 덮어쓰지 않고 바뀐 줄만 적용한다 (자동 반영 · [지금 반영] 공통).
+           고치려던 줄이 그 사이 바뀌어 합칠 수 없을 때만 멈춘다 */
+        var _curM = getVal(f, 'parkingMemo') || '';
+        if (bookedOf(it) && _om != null && memoNorm(_curM) !== memoNorm(_om)) {
+          var _mg = memoMerge(_om, _nm, _curM);
+          if (_mg.conflict.length) { var _de = new Error(MEMO_DRIFT_MSG); _de.memoDrift = true; throw _de; }
+          _nm = _mg.text;
+          _mNote = '메모 반영 (그 사이 바뀐 메모에 바뀐 줄만 적용 · 추가 ' + _mg.add + '줄 · 삭제 ' + _mg.del + '줄)';
+        }
         setVal(f, 'parkingMemo', _nm);
         return postForm(f);
       }).then(function() {
-        return '메모 반영' + _onceN;
+        return _mNote + _onceN;
       });
     }
     if (it.action === '배송일정생성' || it.action === '배송일정변경' || it.action === '배송일정삭제') {
