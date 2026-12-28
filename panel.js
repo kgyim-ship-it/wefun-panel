@@ -2711,8 +2711,10 @@
         var cur = (form.querySelector('[name="parkingMemo"]') || {}).value || '';
         var inner = '<div style="margin:6px 0"><div style="color:#475569;font-size:13px;margin-bottom:4px">기존 메모 (참고)</div><div style="background:#fff;border:1px dashed #cbd5e1;border-radius:8px;padding:8px;font-size:12.5px;white-space:pre-wrap;color:#64748b;max-height:120px;overflow:auto">' + (esc(cur) || '<span style=\"color:#cbd5e1\">(비어 있음)</span>') + '</div></div><div style="margin:10px 0"><div style="color:#475569;font-size:13px;margin-bottom:4px">배송메모 (수정 후 제출 → 승인 시 반영)</div><textarea id="__wpf_메모내용" class="wp-inp" style="width:100%;height:130px;font-family:inherit"></textarea></div>' +
           /* 배송메모 예약 (26.12.28) — 반영 희망일을 고르면 그날 배송부터 새 메모. 오피스 반영은 희망일 전 영업일 10시(자동) */
-          '<div style="margin:10px 0 4px;padding:10px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:8px"><div style="color:#3730A3;font-size:13px;font-weight:700;margin-bottom:6px">반영 희망일 <span style="font-weight:400;color:#4338CA;font-size:12px">선택 · 비워 두면 승인 즉시 반영 · 고르면 그날 배송부터 새 메모로 바뀝니다(예약)</span></div>' +
-          '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:12.5px;color:#475569;width:64px;flex:none">희망일</span><input id="__wpf_반영예정일" class="wp-inp" type="date" style="width:180px"><span id="__wpf_반영예정일_dow" style="font-size:13px;font-weight:700;color:#3730A3"></span><span id="__wpf_반영예정일_note" style="font-size:12px;color:#4338CA"></span></div></div>' +
+          '<div style="margin:10px 0 4px;padding:10px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:8px">' +
+          '<label style="display:flex;align-items:center;gap:7px;cursor:pointer;color:#3730A3;font-size:13px;font-weight:700"><input type="checkbox" id="__wpf_메모예약" style="cursor:pointer"> 나중 배송부터 적용 (메모 예약)</label>' +
+          '<div style="font-size:12px;color:#4338CA;margin-top:3px">체크하지 않으면 승인되는 즉시 바뀝니다. 하루만 해당하는 요청은 아래 「1회성 요청사항」에 적어 주세요.</div>' +
+          '<div id="__wpf_메모예약줄" style="display:none;margin-top:8px;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:12.5px;color:#475569;flex:none">언제 배송부터</span><input id="__wpf_반영예정일" class="wp-inp" type="date" style="width:180px"><span id="__wpf_반영예정일_dow" style="font-size:13px;font-weight:700;color:#3730A3"></span><span id="__wpf_반영예정일_note" style="font-size:12.5px;color:#3730A3;font-weight:600"></span></div></div>' +
           /* 1회성 요청은 영구 배송메모에 섞지 않고 따로 받는다 → 접수 슬랙에 배차담당 태그 (정소민 요청 2026-11) */
           '<div style="margin:12px 0 4px;padding:10px 12px;border:1px solid #FDE68A;background:#FFFBEB;border-radius:8px"><div style="color:#92400E;font-size:13px;font-weight:700;margin-bottom:6px">1회성 요청사항 <span style="font-weight:400;color:#B45309;font-size:12px">이번 배송에만 해당 · 배송메모에 저장되지 않고 배차담당에게 전달</span></div>' +
           '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12.5px;color:#475569;width:64px;flex:none">대상 배송일</span><input id="__wpf_1회성배송일" class="wp-inp" type="date" style="width:180px"><span id="__wpf_1회성배송일_dow" style="font-size:13px;font-weight:700;color:#1f4e78"></span></div>' +
@@ -2726,12 +2728,16 @@
         _1d.addEventListener('change', _1dw);
         var _bdEl = document.getElementById('__wpf_반영예정일'), _bdW = document.getElementById('__wpf_반영예정일_dow'), _bdN = document.getElementById('__wpf_반영예정일_note');
         _bdEl.min = todayStr();
+        var _bkCk = document.getElementById('__wpf_메모예약'), _bkRow = document.getElementById('__wpf_메모예약줄');
         var _bdw = function() {
           var v = _bdEl.value || '';
           _bdW.textContent = v ? '(' + DOWK[new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10)).getDay()] + ')' : '';
           var ad = v ? bookApplyDate(v, '배송메모') : '';
-          _bdN.textContent = !v ? '' : (offDayLabel(v) ? '⛔ 배송이 없는 날(' + offDayLabel(v) + ')입니다' : (dayGap(ad) > 0 ? '→ 위펀오피스 반영은 ' + ad.slice(5).replace('-', '/') + ' 오전 10시' : '→ 승인 즉시 반영'));
+          _bdN.textContent = !v ? '' : (offDayLabel(v) ? '⛔ 배송이 없는 날(' + offDayLabel(v) + ')입니다. 배송일을 골라 주세요' :
+            (dayGap(ad) > 0 ? '배송부터 새 메모로 나갑니다 · 그 전 배송은 지금 메모 그대로' + (IS_ADMIN ? ' (위펀오피스 반영 ' + ad.slice(5).replace('-', '/') + ' 오전 10시)' : '') : '→ 날짜가 가까워 승인되는 즉시 바뀝니다'));
         };
+        var _bkw = function() { _bkRow.style.display = _bkCk.checked ? 'flex' : 'none'; if (!_bkCk.checked) { _bdEl.value = ''; _bdw(); } };
+        _bkCk.addEventListener('change', _bkw);
         _bdEl.addEventListener('change', _bdw);
         if (edit && edit.prefill != null) {
           var _pf = String(edit.prefill);
@@ -2739,7 +2745,7 @@
           /* 예약된 메모를 다시 고칠 때는 기존메모를 지금 오피스 값으로 맞춘다 — 그 사이 바뀐 메모를 보고 합쳐 저장하도록 */
           if (bookedOf({ detail: _pf })) _cur = cur;
           _1d.value = memoOnce(_pf).d; _1t.value = memoOnce(_pf).t; _1dw();
-          _bdEl.value = d1Of({ detail: _pf }); _bdw();
+          _bdEl.value = d1Of({ detail: _pf }); _bkCk.checked = !!_bdEl.value; _bkRow.style.display = _bkCk.checked ? 'flex' : 'none'; _bdw();
         }
         document.getElementById('__wpf_메모내용').value = (edit ? _prevNew : _cur);
         document.getElementById('__wpSave').onclick = function() {
@@ -2747,15 +2753,16 @@
           var _ot = String(_1t.value || '').replace(/·/g, ',').trim(), _od = _1d.value || '';
           if (_od && !_ot) { alert('1회성 요청 내용을 적어주세요. (대상 배송일만 고르고 내용이 비어 있어요)'); return; }
           if (!_ot && _nv.trim() === String(_cur || '').trim()) { alert('바뀐 내용이 없어요. 배송메모를 고치거나 1회성 요청사항을 적어주세요.'); return; }
-          var _bd = _bdEl.value || '';
-          if (_bd && offDayLabel(_bd)) { alert('반영 희망일이 배송이 없는 날(' + offDayLabel(_bd) + ')입니다.\n새 메모가 처음 적용될 배송일을 골라 주세요.'); return; }
-          if (_bd && _bd < todayStr()) { alert('반영 희망일이 지난 날짜입니다. 다시 골라 주세요.'); return; }
-          if (_bd && _ot) { alert('반영 희망일(예약)과 1회성 요청사항은 한 요청에 같이 넣을 수 없습니다.\n\n예약 메모는 반영일까지 기다렸다가 처리돼서, 1회성 요청이 제때 전달되지 않습니다.\n따로 나눠서 요청해 주세요.'); return; }
+          var _bd = _bkCk.checked ? (_bdEl.value || '') : '';
+          if (_bkCk.checked && !_bd) { alert('「나중 배송부터 적용」을 체크하셨습니다.\n언제 배송부터 새 메모를 쓸지 날짜를 골라 주세요. (바로 바꾸려면 체크를 풀어 주세요)'); return; }
+          if (_bd && offDayLabel(_bd)) { alert('고른 날짜가 배송이 없는 날(' + offDayLabel(_bd) + ')입니다.\n새 메모가 처음 적용될 배송일을 골라 주세요.'); return; }
+          if (_bd && _bd < todayStr()) { alert('고른 날짜가 지난 날짜입니다. 다시 골라 주세요.'); return; }
+          if (_bd && _ot) { alert('메모 예약과 1회성 요청사항은 한 요청에 같이 넣을 수 없습니다.\n\n예약 메모는 적용일 직전까지 기다렸다가 처리돼서, 1회성 요청이 제때 전달되지 않습니다.\n따로 나눠서 요청해 주세요.'); return; }
           var _bad = _bd ? bookApplyDate(_bd, '배송메모') : '';
           if (_bd && dayGap(_bad) > 0 && !(IS_ADMIN && !ASK) && !(edit && (edit.adminEdit || edit.adminEditOnly))) {
-            if (!confirm('⚠ 반영 희망일 확인\n\n[배송메모] ' + br.name + '\n\n이 메모는 ' + _bd + '(' + DOWK[new Date(+_bd.slice(0, 4), +_bd.slice(5, 7) - 1, +_bd.slice(8, 10)).getDay()] + ') 배송부터 적용됩니다.\n' +
-                '위펀 오피스 반영은 ' + _bad + ' 오전 10시이고, 그 전 배송은 지금 메모 그대로 나갑니다.\n\n' +
-                '이 날짜가 맞으면 [확인]을 눌러 요청하세요.\n바로 반영하려는 거면 [취소] 후 반영 희망일을 비워 주세요.')) { return; }
+            if (!confirm('⚠ 메모 예약 확인\n\n[배송메모] ' + br.name + '\n\n새 메모는 ' + _bd + '(' + DOWK[new Date(+_bd.slice(0, 4), +_bd.slice(5, 7) - 1, +_bd.slice(8, 10)).getDay()] + ') 배송부터 적용됩니다.\n' +
+                '그 전 배송은 지금 메모 그대로 나갑니다.\n\n' +
+                '이 날짜가 맞으면 [확인]을 눌러 요청하세요.\n바로 바꾸려는 거면 [취소] 후 「나중 배송부터 적용」 체크를 풀어 주세요.')) { return; }
           }
           doSubmit('기존메모: ' + (_cur || '(없음)') + (_bd ? ' · 반영예정일: ' + _bd : '') + (_ot ? (_od ? ' · 1회성배송일: ' + _od : '') + ' · 1회성요청: ' + _ot : '') + ' · 변경메모: ' + _nv);
         };
