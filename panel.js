@@ -316,7 +316,7 @@
   /* 예약 배송메모 — 예약해 둔 사이 위펀오피스 메모가 요청 당시(기존메모)와 달라졌으면 덮어쓰지 않는다 */
   function memoHeld(it) { return /·\s*예약보류:/.test(String((it && it.detail) || '')); }
   function memoNorm(v) { v = String(v == null ? '' : v).replace(/\r/g, ''); if (v.trim() === '(없음)') v = ''; return v.split('\n').map(function(x) { return x.replace(/\s+$/, ''); }).join('\n').trim(); }
-  var MEMO_DRIFT_MSG = '⛔ 예약해 둔 사이, 이 요청이 고치려던 줄이 위펀오피스 배송메모에서 바뀌었습니다.\n자동으로 합칠 수 없어 반영하지 않았습니다.\n\n[날짜·내용 수정]에서 지금 메모를 확인하고 다시 저장해 주세요.';
+  var MEMO_DRIFT_MSG = '⛔ 예약해 둔 사이 위펀오피스 배송메모가 바뀌었습니다.\n이 예약은 기존 줄을 고치거나 지우는 내용이라 자동으로 반영하지 않았습니다.\n\n[날짜·내용 수정]에서 지금 메모를 확인하고 다시 저장해 주세요.';
   /* 예약 메모 적용 (26.12.28): 메모 전체를 바꾸지 않고, 요청에서 바뀐 줄만 지금 메모에 적용한다.
      om = 요청 당시 메모, nm = 요청한 새 메모, cur = 지금 오피스 메모.
      추가한 줄(nm 에만 있는 줄)은 지금 메모 끝에 붙이고, 지운 줄(om 에만 있는 줄)은 지금 메모에서 뺀다. 그 사이 바뀐 다른 줄은 그대로 둔다.
@@ -334,7 +334,7 @@
     var dS = {}; del.forEach(function(k) { dS[k] = 1; });
     var out = c.filter(function(x) { return !dS[K(x)]; }), addN = 0, seen = {};
     n.forEach(function(x) { var k = K(x); if (!k || oS[k] || cS[k] || seen[k]) return; seen[k] = 1; out.push(String(x).replace(/\s+$/, '')); addN++; });
-    return { text: out.join('\n').replace(/^\n+|\s+$/g, ''), add: addN, del: del.length - conflict.length, conflict: conflict };
+    return { text: out.join('\n').replace(/^\n+|\s+$/g, ''), add: addN, del: del.length - conflict.length, delAll: del.length, conflict: conflict };
   }
 
   function d1Badge(it) {   /* 목록에 붙는 '9-29 반영 (D-19)' 배지 */
@@ -1317,7 +1317,7 @@
 
   /* ── 예약 자동 반영 ──
      예약(반영 희망일이 남은 주기변경 · 배송메모)은 반영일 오전 10시에 자동으로 오피스에 반영한다.
-     예약 배송메모는 그 사이 오피스 메모가 바뀌었으면 바뀐 줄만 적용한다. 고치려던 줄이 바뀌어 합칠 수 없으면 반영하지 않고 「예약보류」 표시만 남긴다(사람이 확인).
+     예약 배송메모는 그 사이 오피스 메모가 바뀌었으면: 추가만 한 예약은 지금 메모 끝에 붙이고, 기존 줄을 고치거나 지운 예약은 반영하지 않고 「예약보류」 표시만 남긴다(사람이 확인).
      서버는 오피스에 로그인할 수 없으니, 그 시각에 관리자 패널이 열려 있는 브라우저가 대신 돌린다.
      10시에 아무도 안 열려 있으면 그 뒤 처음 여는 패널이 돌린다. (월~금 매일 여는 업무라 사실상 10시) */
   var AUTO_HOUR = 10;
@@ -1359,9 +1359,9 @@
               return decideReq(it.id, '완료', (note || '') + ' · 예약 자동반영', it.slackTs);
             }).then(function() { ok++; });
           }).catch(function(e) {
-            if (e && e.memoDrift) {   /* 예약 메모: 고치려던 줄이 그 사이 바뀜 → 다시 시도하지 않게 보류 표시를 남기고 사람에게 넘긴다 */
+            if (e && e.memoDrift) {   /* 예약 메모: 기존 줄을 고치는 예약인데 그 사이 메모가 바뀜 → 다시 시도하지 않게 보류 표시를 남기고 사람에게 넘긴다 */
               held.push(it.branchName || it.id);
-              return editDetail(it.id, base + ' · 예약보류: 고치려던 줄이 바뀜 ' + fmtTs(now()).slice(0, 5), REQ.name || '').catch(function() {});
+              return editDetail(it.id, base + ' · 예약보류: 기존 메모 바뀜 ' + fmtTs(now()).slice(0, 5), REQ.name || '').catch(function() {});
             }
             fails.push((it.branchName || it.id) + ' — ' + ((e && e.message) || e));
             /* 실패하면 선점 표시를 걷어낸다 — 안 걷으면 '진행 중'으로 보여 영영 다시 안 돈다 */
@@ -1372,7 +1372,7 @@
       return ch.then(function() {
         toast('✓ 예약 자동 반영 ' + ok + '건' + (fails.length ? ' / 실패 ' + fails.length : '') + (held.length ? ' / 보류 ' + held.length : ''), (fails.length || held.length) ? '#b45309' : '#0a7d47');
         if (fails.length) { alert('예약 자동 반영 실패 ' + fails.length + '건 — [예약] 탭에 남아 있습니다.\n\n' + fails.join('\n')); }
-        if (held.length) { alert('예약 배송메모 ' + held.length + '건은 자동 반영하지 않았습니다.\n예약해 둔 사이, 요청이 고치려던 줄이 위펀오피스 메모에서 바뀌어 자동으로 합칠 수 없습니다.\n\n' + held.join('\n') + '\n\n[배송요청검토 › 예약]에서 [날짜·내용 수정]으로 확인해 주세요.'); }
+        if (held.length) { alert('예약 배송메모 ' + held.length + '건은 자동 반영하지 않았습니다.\n기존 줄을 고치거나 지우는 예약인데, 예약해 둔 사이 위펀오피스 메모가 바뀌었습니다.\n\n' + held.join('\n') + '\n\n[배송요청검토 › 예약]에서 [날짜·내용 수정]으로 확인해 주세요.'); }
         if (document.getElementById('__wpRevList')) { try { viewReview(); } catch (_vr) {} }
       });
     }).catch(function() {}).then(function() { window.__wpAutoBusy = false; });
@@ -2731,8 +2731,8 @@
         var inner = '<div style="margin:6px 0"><div style="color:#475569;font-size:13px;margin-bottom:4px">기존 메모 (참고)</div><div style="background:#fff;border:1px dashed #cbd5e1;border-radius:8px;padding:8px;font-size:12.5px;white-space:pre-wrap;color:#64748b;max-height:120px;overflow:auto">' + (esc(cur) || '<span style=\"color:#cbd5e1\">(비어 있음)</span>') + '</div></div><div style="margin:10px 0"><div style="color:#475569;font-size:13px;margin-bottom:4px">배송메모 (수정 후 제출 → 승인 시 반영)</div><textarea id="__wpf_메모내용" class="wp-inp" style="width:100%;height:130px;font-family:inherit"></textarea></div>' +
           /* 배송메모 예약 (26.12.28) — 반영 희망일을 고르면 그날 배송부터 새 메모. 오피스 반영은 희망일 전 영업일 10시(자동) */
           '<div id="__wpf_메모예약상자" style="margin:10px 0 4px;padding:11px 13px;border:2px solid #C7D2FE;background:#EEF2FF;border-radius:8px">' +
-          '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#312E81;font-size:15px;font-weight:800"><input type="checkbox" id="__wpf_메모예약" style="cursor:pointer;width:17px;height:17px"> 나중 배송부터 적용 (메모 예약)</label>' +
-          '<div style="font-size:13px;color:#3730A3;margin-top:4px">체크하지 않으면 승인되는 <b>즉시 반영됩니다.</b> <b>하루만</b> 해당하는 요청은 아래 <b>「1회성 요청사항」</b>에 적어 주세요.</div>' +
+          '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#312E81;font-size:15px;font-weight:800"><input type="checkbox" id="__wpf_메모예약" style="cursor:pointer;width:17px;height:17px"> 배송메모 예약</label>' +
+          '<div style="font-size:13px;color:#3730A3;margin-top:4px">체크하고 날짜를 고르면 <b>그날 배송부터</b> 새 메모가 적용됩니다. 체크하지 않으면 승인되는 <b>즉시 반영됩니다.</b> <b>하루만</b> 해당하는 요청은 아래 <b>「1회성 요청사항」</b>에 적어 주세요.</div>' +
           '<div id="__wpf_메모예약줄" style="display:none;margin-top:10px;gap:9px;align-items:center;flex-wrap:wrap"><span style="font-size:14px;font-weight:800;color:#312E81;flex:none">언제 배송부터</span><input id="__wpf_반영예정일" class="wp-inp" type="date" style="width:190px;font-weight:700;font-size:14px"><span id="__wpf_반영예정일_dow" style="display:none"></span><span id="__wpf_반영예정일_note" style="font-size:14px;color:#312E81"></span></div></div>' +
           /* 1회성 요청은 영구 배송메모에 섞지 않고 따로 받는다 → 접수 슬랙에 배차담당 태그 (정소민 요청 2026-11) */
           '<div style="margin:12px 0 4px;padding:10px 12px;border:1px solid #FDE68A;background:#FFFBEB;border-radius:8px"><div style="color:#92400E;font-size:13px;font-weight:700;margin-bottom:6px">1회성 요청사항 <span style="font-weight:400;color:#B45309;font-size:12px">이번 배송에만 해당 · 배송메모에 저장되지 않고 배차담당에게 전달</span></div>' +
@@ -2775,15 +2775,15 @@
           if (_od && !_ot) { alert('1회성 요청 내용을 적어주세요. (대상 배송일만 고르고 내용이 비어 있어요)'); return; }
           if (!_ot && _nv.trim() === String(_cur || '').trim()) { alert('바뀐 내용이 없어요. 배송메모를 고치거나 1회성 요청사항을 적어주세요.'); return; }
           var _bd = _bkCk.checked ? (_bdEl.value || '') : '';
-          if (_bkCk.checked && !_bd) { alert('「나중 배송부터 적용」을 체크하셨습니다.\n언제 배송부터 새 메모를 쓸지 날짜를 골라 주세요. (즉시 반영하려면 체크를 풀어 주세요)'); return; }
+          if (_bkCk.checked && !_bd) { alert('「배송메모 예약」을 체크하셨습니다.\n언제 배송부터 새 메모를 쓸지 날짜를 골라 주세요. (즉시 반영하려면 체크를 풀어 주세요)'); return; }
           if (_bd && offDayLabel(_bd)) { alert('고른 날짜가 배송이 없는 날(' + offDayLabel(_bd) + ')입니다.\n새 메모가 처음 적용될 배송일을 골라 주세요.'); return; }
           if (_bd && _bd < todayStr()) { alert('고른 날짜가 지난 날짜입니다. 다시 골라 주세요.'); return; }
-          if (_bd && _ot) { alert('메모 예약과 1회성 요청사항은 한 요청에 같이 넣을 수 없습니다.\n\n예약 메모는 적용일 직전까지 기다렸다가 처리돼서, 1회성 요청이 제때 전달되지 않습니다.\n따로 나눠서 요청해 주세요.'); return; }
+          if (_bd && _ot) { alert('배송메모 예약과 1회성 요청사항은 한 요청에 같이 넣을 수 없습니다.\n\n예약 메모는 적용일 직전까지 기다렸다가 처리돼서, 1회성 요청이 제때 전달되지 않습니다.\n따로 나눠서 요청해 주세요.'); return; }
           var _bad = _bd ? bookApplyDate(_bd, '배송메모') : '';
           if (_bd && dayGap(_bad) > 0 && !(IS_ADMIN && !ASK) && !(edit && (edit.adminEdit || edit.adminEditOnly))) {
-            if (!confirm('⚠ 메모 예약 확인\n\n[배송메모] ' + br.name + '\n\n새 메모는 ' + _bd + '(' + DOWK[new Date(+_bd.slice(0, 4), +_bd.slice(5, 7) - 1, +_bd.slice(8, 10)).getDay()] + ') 배송부터 적용됩니다.\n' +
+            if (!confirm('⚠ 배송메모 예약 확인\n\n[배송메모] ' + br.name + '\n\n새 메모는 ' + _bd + '(' + DOWK[new Date(+_bd.slice(0, 4), +_bd.slice(5, 7) - 1, +_bd.slice(8, 10)).getDay()] + ') 배송부터 적용됩니다.\n' +
                 '그 전 배송은 지금 메모 그대로 나갑니다.\n\n' +
-                '이 날짜가 맞으면 [확인]을 눌러 요청하세요.\n즉시 반영하려는 거면 [취소] 후 「나중 배송부터 적용」 체크를 풀어 주세요.')) { return; }
+                '이 날짜가 맞으면 [확인]을 눌러 요청하세요.\n즉시 반영하려는 거면 [취소] 후 「배송메모 예약」 체크를 풀어 주세요.')) { return; }
           }
           doSubmit('기존메모: ' + (_cur || '(없음)') + (_bd ? ' · 반영예정일: ' + _bd : '') + (_ot ? (_od ? ' · 1회성배송일: ' + _od : '') + ' · 1회성요청: ' + _ot : '') + ' · 변경메모: ' + _nv);
         };
@@ -3964,7 +3964,7 @@ document.getElementById('__wpSave').onclick = function() {
       var h = '';
       if (heldBk.length) {
         h += '<div style="margin:8px 0;padding:11px 14px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;font-size:13px;color:#991B1B;line-height:1.7">' +
-          '<b>⚠ 예약 배송메모 자동 반영 보류 ' + heldBk.length + '건</b> <span style="font-size:12px;opacity:.85">(예약해 둔 사이, 고치려던 줄이 위펀오피스 메모에서 바뀜)</span><br>' +
+          '<b>⚠ 예약 배송메모 자동 반영 보류 ' + heldBk.length + '건</b> <span style="font-size:12px;opacity:.85">(기존 줄을 고치는 예약인데, 예약해 둔 사이 위펀오피스 메모가 바뀜)</span><br>' +
           '<span style="font-size:12.5px">' + esc(names(heldBk, 6)) + '</span><br>' +
           '<span style="font-size:12.5px">[예약] 탭에서 <b>[날짜·내용 수정]</b>으로 지금 메모를 확인하고 다시 저장해 주세요.</span></div>';
       }
@@ -6018,7 +6018,7 @@ document.getElementById('__wpSave').onclick = function() {
                희망일 전에 누르면 오피스가 오늘부터 주기를 다시 만들어 그 사이 배송도 바뀐다 → 경고색 */
             var _early = dayGap(bookedDate(it)) > 0, _bm = it.action === '배송메모', _hold = _bm && memoHeld(it);
             last = '<td style="white-space:normal;line-height:2.1"><button class="wp-act __wpAp" data-id="' + esc(it.id) + '" style="border-color:' + (_early ? '#b45309;color:#b45309' : '#0a7d47;color:#0a7d47;font-weight:800') + '">' + (_early ? '⚠ 지금 반영' : '▶ 지금 반영') + '</button><button class="wp-act __wpFix" data-id="' + esc(it.id) + '" style="border-color:#1f4e78;color:#1f4e78">날짜·내용 수정</button><button class="wp-act __wpRj" data-id="' + esc(it.id) + '" style="border-color:#c0392b;color:#c0392b">반려</button>' +
-              (_hold ? '<div style="font-size:11px;color:#b91c1c;font-weight:700;line-height:1.4;margin-top:2px">⚠ 자동 반영 보류 · 고치려던 줄이 그 사이 바뀜 → [날짜·내용 수정]에서 확인 후 저장</div>' :
+              (_hold ? '<div style="font-size:11px;color:#b91c1c;font-weight:700;line-height:1.4;margin-top:2px">⚠ 자동 반영 보류 · 그 사이 메모가 바뀜 → [날짜·내용 수정]에서 확인 후 저장</div>' :
                _early ? '<div style="font-size:11px;color:#b45309;line-height:1.4;margin-top:2px">' + esc(bookedDate(it).slice(5).replace('-', '/')) + ' 10시 자동 반영 예정 · 지금 누르면 <b>오늘부터</b> 새 ' + (_bm ? '메모' : '주기') + '로 바뀝니다</div>' :
                         '<div style="font-size:11px;color:#0a7d47;line-height:1.4;margin-top:2px">반영일 도래 · 10시에 자동으로 돌아가며 지금 눌러도 됩니다</div>') + '</td>';
           } else {
@@ -6320,14 +6320,15 @@ document.getElementById('__wpSave').onclick = function() {
       if (_mo.t && _om != null && (_om === '(없음)' ? '' : _om).trim() === String(_nm).trim()) return Promise.resolve('메모 변경 없음' + _onceN);
       var _mNote = '메모 반영';
       return getForm(it.branchId).then(function(f) {
-        /* 예약 메모: 예약해 둔 사이 오피스 메모가 요청 당시와 달라졌으면 메모 전체를 덮어쓰지 않고 바뀐 줄만 적용한다 (자동 반영 · [지금 반영] 공통).
-           고치려던 줄이 그 사이 바뀌어 합칠 수 없을 때만 멈춘다 */
+        /* 예약 메모: 예약해 둔 사이 오피스 메모가 요청 당시와 달라졌으면 메모 전체를 덮어쓰지 않는다 (자동 반영 · [지금 반영] 공통).
+           ① 줄을 추가만 한 예약 → 지금 메모 끝에 추가한 줄만 붙인다
+           ② 기존 줄을 고치거나 지운 예약 → 반영하지 않고 사람에게 넘긴다 */
         var _curM = getVal(f, 'parkingMemo') || '';
         if (bookedOf(it) && _om != null && memoNorm(_curM) !== memoNorm(_om)) {
           var _mg = memoMerge(_om, _nm, _curM);
-          if (_mg.conflict.length) { var _de = new Error(MEMO_DRIFT_MSG); _de.memoDrift = true; throw _de; }
+          if (_mg.delAll) { var _de = new Error(MEMO_DRIFT_MSG); _de.memoDrift = true; throw _de; }
           _nm = _mg.text;
-          _mNote = '메모 반영 (그 사이 바뀐 메모에 바뀐 줄만 적용 · 추가 ' + _mg.add + '줄 · 삭제 ' + _mg.del + '줄)';
+          _mNote = '메모 반영 (그 사이 바뀐 메모 끝에 추가 ' + _mg.add + '줄)';
         }
         setVal(f, 'parkingMemo', _nm);
         return postForm(f);
