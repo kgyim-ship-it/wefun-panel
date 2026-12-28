@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261228-1438';
+  var PANEL_BUILD = '20261228-1458t';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -2622,6 +2622,8 @@
         return;
       }
       if (edit && edit.adminEdit) {
+        /* 수정승인 — AI 반려인데 승인하거나, AI 승인인데 내용을 고쳐 승인하면 사유를 받는다 */
+        if (!detailGet(edit.prefill, '예약승인') && !aijAskWhy(edit.id, '승인', aijFixedReal(edit.prefill, o.detail))) { unlockBtns(); return; }
         var _bk2 = mustBook(action, o.detail);
         if (_bk2) {
           if (!confirm('[' + action + '] 예약 승인\n' + bookMsg(d1Of(o), _bk2, action) + '\n수정 내용을 저장하고 예약으로 둡니다.\n\n진행할까요?')) { unlockBtns(); return; }
@@ -4080,6 +4082,12 @@ document.getElementById('__wpSave').onclick = function() {
         var all = cache.filter(function(it) { return ids[it.id] && it.status === '대기'; });
         var sel = all.filter(function(it) { return it.action !== '신규코드발급' && !(it.action === '수기피킹' && cmIs(it)); });   /* 위펀커머스 전산발주는 발주 마감·출고 구분 확인 때문에 건별 승인만 */
         var skip = all.length - sel.length;
+        /* AI 판단이 반려인 건은 사유를 건마다 받아야 해서 일괄승인에서 뺀다 (건별 승인) */
+        var _dn = sel.length;
+        sel = sel.filter(function(it) { return bookedDate(it) || !aijDiffOf(it.id, '승인', false); });
+        var dskip = _dn - sel.length;
+        if (dskip) { toast('AI 판단이 반려인 ' + dskip + '건은 빼고 일괄승인합니다 — 건별로 승인하며 사유를 적어 주세요', '#b45309'); }
+        if (!sel.length && dskip) { return; }
         if (!sel.length) { toast(skip ? '신규코드발급 · 위펀커머스 전산발주는 일괄승인 불가 — 건별로 승인하세요' : '체크된 건이 없습니다', '#c0392b'); return; }
         if (skip) { toast('신규코드발급 · 위펀커머스 전산발주 ' + skip + '건은 빼고 일괄승인합니다 (건별 승인)', '#b45309'); }
         /* 배송VOC — 방문 기록·기사 소속(기사마스터)으로 협력사를 정해, 승인 뒤 협력사 채널에도 확인 요청 */
@@ -5297,13 +5305,13 @@ document.getElementById('__wpSave').onclick = function() {
      act = '승인' | '반려'. 수정승인은 승인으로 세고 fixed=1 과 수정 전·후 내용을 따로 남긴다.
      실패해도 승인·반려 흐름을 막지 않는다(조용히 넘어감). */
   function aijStripBook(detail) { return String(detail || '').replace(/(?:\s·\s)?예약승인:\s*\d{4}-\d{2}-\d{2}\([^)]*\)\s*$/, ''); }
-  function aijRecord(id, act, o) {
+  /* 처리하는 순간의 AI 판단 — 대조 기록(aijRecord)과 「다르게 처리한 사유」 입력(aijAskWhy)이 같은 값을 쓴다 */
+  function aijNowJ(id) {
     try {
-      o = o || {};
       var it = AIJ_ITEMS[id];
-      if (!it || !AIJ_REC[it.action]) return;
+      if (!it || !AIJ_REC[it.action]) return null;
       var j = AIJ_SHOWN[id] || aijFull(it, { row: null, priorNew: [] });
-      if (!j) return;
+      if (!j) return null;
       /* 기준 6번 · 7번: 화면을 그린 뒤에 시각이 지났을 수 있어, 처리하는 순간에 한 번 더 본다.
          승인 마감(15시)이 지났으면 반려(화면에 보이던 판단은 x.shown), 14시가 지나 새 배송일이 발주 뒤에 생기면 승인 · 큐레이션팀 전달 */
       if (AIJ_SCHED[it.action] && j.v !== '반려') {
@@ -5320,9 +5328,55 @@ document.getElementById('__wpSave').onclick = function() {
           j = { v: '승인', why: AIJ_CURE_WHY, x: x7 };
         }
       }
+      return { it: it, j: j };
+    } catch (e) { return null; }
+  }
+  /* ── AI 판단과 다르게 처리할 때 사유 받기 (26.12.28) ──
+     AI 반려인데 승인(예약 승인 · 수정승인 포함), AI 승인인데 내용을 고쳐 승인하면 사유를 꼭 받는다.
+     AI 승인인데 반려하는 건은 반려 사유가 곧 그 사유라 따로 묻지 않는다. 「사람 확인」 등 판단을 내지 않은 건은 묻지 않는다.
+     받은 사유는 대조 기록(extra.diffWhy)에만 남는다 — 요청자에게 가는 처리 메모 · 슬랙 답글에는 넣지 않는다. */
+  var AIJ_DWHY = {};   /* id → { act, why } 처리 직전에 받아 둔 사유 */
+  function aijFixedReal(before, after) {   /* 수정승인 창에서 실제로 내용이 바뀌었나 (칸 순서 · 공백 차이는 같은 것으로 본다) */
+    var a = aijFieldMap(aijStripBook(before)), b = aijFieldMap(aijStripBook(after)), ks = {};
+    Object.keys(a).forEach(function(k) { ks[k] = 1; }); Object.keys(b).forEach(function(k) { ks[k] = 1; });
+    if (!Object.keys(ks).length) return String(before || '').trim() !== String(after || '').trim();
+    return Object.keys(ks).some(function(k) { return String(a[k] == null ? '' : a[k]).replace(/\s+/g, ' ') !== String(b[k] == null ? '' : b[k]).replace(/\s+/g, ' '); });
+  }
+  function aijDiffOf(id, act, fixed) {
+    var r = aijNowJ(id);
+    if (!r) return null;
+    if (r.j.v === '반려' && act === '승인') return { it: r.it, j: r.j, label: fixed ? '수정승인' : '승인' };
+    if (r.j.v === '승인' && act === '승인' && fixed) return { it: r.it, j: r.j, label: '수정승인 (내용을 고쳐 승인)' };
+    return null;
+  }
+  function aijAskWhy(id, act, fixed) {   /* true = 진행, false = 취소 */
+    delete AIJ_DWHY[id];
+    var d = aijDiffOf(id, act, fixed);
+    if (!d) return true;
+    var v = prompt('AI 판단과 다르게 처리합니다.\n\n[' + d.it.action + '] ' + (d.it.branchName || '') + '\nAI 판단: ' + d.j.v + ' · ' + d.j.why + '\n지금 처리: ' + d.label +
+      '\n\n다르게 처리하는 사유를 적어 주세요.\n(AI 판단 기준을 고치는 데 쓰이며, 요청자에게는 전달되지 않습니다)', '');
+    if (v == null) return false;
+    v = String(v).replace(/\s+/g, ' ').trim();
+    if (!v) { alert('사유를 적어야 처리됩니다.\nAI 판단과 다르게 처리하는 건은 사유가 필수입니다.'); return false; }
+    AIJ_DWHY[id] = { act: act, why: v.slice(0, 500) };
+    return true;
+  }
+  function aijDiffWhy(r) {   /* 대조 기록 한 줄에서 「다르게 처리한 사유」 — AI 승인인데 반려한 건은 반려 사유가 그 사유 */
+    var x = aijX(r);
+    if (x.diffWhy) return String(x.diffWhy);
+    return (r.ai === '승인' && r.act !== '승인') ? String(r.note || '') : '';
+  }
+  function aijRecord(id, act, o) {
+    try {
+      o = o || {};
+      var nj = aijNowJ(id);
+      if (!nj) { delete AIJ_DWHY[id]; return; }
+      var it = nj.it, j = nj.j;
       var x = {};
       try { x = JSON.parse(JSON.stringify(j.x || {})); } catch (e1) {}
       x.reqTs = String(it.ts || '');
+      var dw = AIJ_DWHY[id]; delete AIJ_DWHY[id];
+      if (dw && dw.act === act && dw.why) x.diffWhy = dw.why;
       if (o.booking) x.booking = 1;
       if (o.fixed) { x.before = String(o.before || '').slice(0, 3000); x.after = String(o.after || '').slice(0, 3000); }
       if (AIJ_SCHED[it.action]) {
@@ -5403,10 +5457,10 @@ document.getElementById('__wpSave').onclick = function() {
       }) };
     }
     var bad = rows.filter(function(r) { return aijJudged(r) && !aijIsHit(r); });
-    T.bad = { title: '불일치 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '처리 메모(반려 사유)', '처리자', '비고'], rows: bad.map(function(r) { return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), r.note || '', r.admin || '', aijMemoOf(r)]; }) };
+    T.bad = { title: '불일치 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '다르게 처리한 사유', '처리 메모(반려 사유)', '처리자', '비고'], rows: bad.map(function(r) { return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), aijDiffWhy(r), r.note || '', r.admin || '', aijMemoOf(r)]; }) };
     var fx = rows.filter(function(r) { return +r.fixed; });
-    T.fix = { title: '수정승인 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '수정 전', '수정 후', '처리자'], rows: fx.map(function(r) { var x = aijX(r); return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, x.before || '', x.after || '', r.admin || '']; }) };
-    T.all = { title: '전체 기록', head: ['처리 시각', '접수 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '일치 여부', '처리 메모(반려 사유)', '처리자', '비고', '기준 번호'], rows: rows.map(function(r) { var x = aijX(r); return [r.ts, x.reqTs || '', r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), !aijJudged(r) ? (r.ai === '미확인' ? '당시 값 없음' : '사람 확인') : (aijIsHit(r) ? '일치' : '불일치'), r.note || '', r.admin || '', aijMemoOf(r), x.rule || '']; }) };
+    T.fix = { title: '수정승인 건', head: ['처리 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '고친 사유', '수정 전', '수정 후', '처리자'], rows: fx.map(function(r) { var x = aijX(r); return [String(r.ts).slice(5), r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijDiffWhy(r), x.before || '', x.after || '', r.admin || '']; }) };
+    T.all = { title: '전체 기록', head: ['처리 시각', '접수 시각', '요청 id', '작업', '점포코드', '거래처', 'AI 판단', '판단 이유', '실제 처리', '일치 여부', '다르게 처리한 사유', '처리 메모(반려 사유)', '처리자', '비고', '기준 번호'], rows: rows.map(function(r) { var x = aijX(r); return [r.ts, x.reqTs || '', r.id, r.action, r.code || '-', r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), !aijJudged(r) ? (r.ai === '미확인' ? '당시 값 없음' : '사람 확인') : (aijIsHit(r) ? '일치' : '불일치'), aijDiffWhy(r), r.note || '', r.admin || '', aijMemoOf(r), x.rule || '']; }) };
     T._order = grp === 'deliv' ? ['day', 'act', 'why', 'memo', 'bad', 'fix', 'all'] : ['day', 'act', 'why', 'bad', 'fix', 'all'];
     return T;
   }
@@ -5635,8 +5689,8 @@ document.getElementById('__wpSave').onclick = function() {
         aijSec('작업별 일치율', '', aijTableHtml(T.act)) +
         aijSec('판단 이유별 실제 처리', '판단 이유마다 실제로 승인됐는지 반려됐는지 보여 줍니다. 판단 기준을 고칠 때 봅니다.', aijTableHtml(T.why, [2])) +
         (AIJ_GRP === 'deliv' ? aijSec('배송메모 기준별 비교', '같은 메모 건에 네 가지 기준을 모두 적용한 결과입니다. AI 판단 칸에는 D 기준을 표시합니다.', aijTableHtml(T.memo, null, '배송메모 처리 건이 없습니다.')) : '') +
-        aijSec('불일치 건', 'AI 판단과 실제 처리가 다른 건입니다.', aijTableHtml(T.bad, [4, 6, 8, 10], '불일치 건이 없습니다.')) +
-        aijSec('수정승인 건', '담당자가 내용을 고쳐서 승인한 건입니다. 무엇을 고쳤는지 봅니다.', aijTableHtml(T.fix, [4, 6, 7, 8], '수정승인 건이 없습니다.'));
+        aijSec('불일치 건', 'AI 판단과 실제 처리가 다른 건입니다.', aijTableHtml(T.bad, [4, 6, 8, 9, 11], '불일치 건이 없습니다.')) +
+        aijSec('수정승인 건', '담당자가 내용을 고쳐서 승인한 건입니다. 무엇을 고쳤는지 봅니다.', aijTableHtml(T.fix, [4, 6, 7, 8, 9], '수정승인 건이 없습니다.'));
     }
   }
   function aijExcel() {
@@ -5807,6 +5861,9 @@ document.getElementById('__wpSave').onclick = function() {
     fs.sort(function(x, y) { return ordA(x.a, y.a) || (y.n - x.n); });
     T.fixc = { title: '수정승인에서 고친 칸', head: ['구분', '작업', '고친 칸', '건수', '예시 (수정 전 → 수정 후)'], rows: fs.map(function(o) { return [o.kind, o.a, o.key, o.n, o.ex.join(' / ')]; }) };
     /* 기타 — 단어로 안 묶인 반려 사유 원문 */
+    /* AI 판단과 다르게 처리한 건의 사유 — 담당자가 처리할 때 적은 것(승인 · 수정승인)과 AI 승인 건의 반려 사유 */
+    var dwr = rows.filter(function(r) { return aijJudged(r) && (!aijIsHit(r) || +r.fixed) && aijDiffWhy(r); });
+    T.dwhy = { title: '다르게 처리한 사유', head: ['처리 시각', '요청 id', '작업', '거래처', 'AI 판단', '판단 이유', '실제 처리', '다르게 처리한 사유'], rows: dwr.map(function(r) { return [String(r.ts).slice(5), r.id, r.action, r.branch, aijAiLabel(r.ai), r.why, aijActLabel(r), aijDiffWhy(r)]; }) };
     T.rjetc = { title: '기타 반려 사유 원문', head: ['처리 시각', '요청 id', '작업', '거래처', '반려 사유', 'AI 판단'], rows: etc.map(function(r) { return [String(r.ts).slice(5), r.id, r.action, r.branch, r.note || '(사유 없음)', aijAiLabel(r.ai)]; }) };
     return T;
   }
@@ -5851,6 +5908,7 @@ document.getElementById('__wpSave').onclick = function() {
       aijSec('새 기준 후보 · ' + AIJ_GRP_NAME[AIJ_LOG_GRP], '사람이 반려한 사유를 단어로 묶어, AI가 반려로 보지 못한 건이 ' + AIJ_CAND_MIN + '건 이상인 묶음을 새 기준 후보로 올립니다. 후보를 확인한 뒤 정해진 것만 기준에 넣습니다.', aijTableHtml(T.newr, [2, 6], '새 기준 후보가 없습니다.')) +
       aijSec('수정승인에서 고친 칸', '담당자가 수정승인에서 고친 칸입니다. 같은 칸을 ' + AIJ_CAND_MIN + '건 이상 고쳤으면 기존 기준 변경 후보로 올립니다. 고친 내용은 실시간 기록(12/10 이후)에만 남아 있습니다.', aijTableHtml(T.fixc, [2, 4], '수정승인 건이 없습니다.')) +
       aijSec('반려 사유 묶음', '반려 사유를 단어 기준으로 묶은 결과입니다. 단어로 안 묶인 사유는 「기타」로 모으고 아래에 원문을 보여 줍니다.', aijTableHtml(T.rjc, [1, 6], '반려 건이 없습니다.')) +
+      aijSec('다르게 처리한 사유', 'AI 판단과 다르게 처리한 건(AI 반려인데 승인 · AI 승인인데 고쳐서 승인 · AI 승인인데 반려)에 담당자가 적은 사유입니다. 기준을 고칠 때 근거로 씁니다. 12/28 이전 건은 반려 사유만 있습니다.', aijTableHtml(T.dwhy, [3, 5, 7], '다르게 처리한 건이 없습니다.')) +
       aijSec('기타 반려 사유 원문', '', aijTableHtml(T.rjetc, [3, 4], '기타로 모인 사유가 없습니다.')) +
       aijSec('기준 변경 이력', '판단 기준을 바꿀 때마다 한 줄씩 남깁니다. 바꾸기 전 · 바꾼 뒤 숫자는 처리 이력에 기준을 적용한 결과입니다.', aijTableHtml(T.jr, [3, 4, 5, 6])) +
       aijSec('기준 번호별 일치율 · ' + AIJ_GRP_NAME[AIJ_LOG_GRP], '조회 기간의 대조 기록을 기준 번호로 나눈 결과입니다. 기준을 바꾼 뒤 일치율이 어떻게 달라졌는지 봅니다.', aijTableHtml(T.ver, null, '이 기간에 기록된 처리 건이 없습니다.'));
@@ -5858,7 +5916,7 @@ document.getElementById('__wpSave').onclick = function() {
   function aijLogExcel() {
     ensureXLSX().then(function() {
       var T = aijLogTables(aijGrpRows(AIJ_LOG_ROWS, AIJ_LOG_GRP), AIJ_LOG_GRP), wb = XLSX.utils.book_new();
-      ['cand', 'newr', 'fixc', 'rjc', 'rjetc', 'jr', 'ver'].forEach(function(k) {
+      ['cand', 'newr', 'fixc', 'rjc', 'dwhy', 'rjetc', 'jr', 'ver'].forEach(function(k) {
         var ws = XLSX.utils.aoa_to_sheet([T[k].head].concat(T[k].rows));
         ws['!cols'] = T[k].head.map(function(h) { return { wch: /내용|근거|바꾸기 전|바꾼 뒤|이유|사유|예시|고친 칸/.test(h) ? 48 : 16 }; });
         XLSX.utils.book_append_sheet(wb, ws, T[k].title);
@@ -6586,6 +6644,8 @@ document.getElementById('__wpSave').onclick = function() {
   function approve(it, btn) {
     if (!it || btn.disabled) return;
     editedApply(it);
+    /* AI 반려인데 승인(예약 승인 포함)하면 사유를 받는다. 이미 예약 승인된 건은 그때 받았으니 다시 묻지 않는다 */
+    if (!bookedDate(it) && !aijAskWhy(it.id, '승인', false)) return;
     if (it.action === '배송VOC') { vocApprove(it, btn); return; }   /* 협력사 확인 요청 선택창 */
     var passthru = (it.action === '주소변경' || it.action === '거래처명변경' || it.action === '담당자변경' || it.action === '피킹방법변경');
     if (it.action === '신규코드발급') {
