@@ -5336,11 +5336,9 @@ document.getElementById('__wpSave').onclick = function() {
      AI 승인인데 반려하는 건은 반려 사유가 곧 그 사유라 따로 묻지 않는다. 「사람 확인」 등 판단을 내지 않은 건은 묻지 않는다.
      받은 사유는 대조 기록(extra.diffWhy)에만 남는다 — 요청자에게 가는 처리 메모 · 슬랙 답글에는 넣지 않는다. */
   var AIJ_DWHY = {};   /* id → { act, why } 처리 직전에 받아 둔 사유 */
-  function aijFixedReal(before, after) {   /* 수정승인 창에서 실제로 내용이 바뀌었나 (칸 순서 · 공백 차이는 같은 것으로 본다) */
-    var a = aijFieldMap(aijStripBook(before)), b = aijFieldMap(aijStripBook(after)), ks = {};
-    Object.keys(a).forEach(function(k) { ks[k] = 1; }); Object.keys(b).forEach(function(k) { ks[k] = 1; });
-    if (!Object.keys(ks).length) return String(before || '').trim() !== String(after || '').trim();
-    return Object.keys(ks).some(function(k) { return String(a[k] == null ? '' : a[k]).replace(/\s+/g, ' ') !== String(b[k] == null ? '' : b[k]).replace(/\s+/g, ' '); });
+  function aijFixedReal(before, after) {   /* 수정승인 창에서 실제로 내용이 바뀌었나 (칸 순서 · 공백 · 예약 표시 차이는 같은 것으로 본다) */
+    function norm(d) { return aijStripBook(d).split(' · ').map(function(p) { return p.replace(/\s+/g, ' ').trim(); }).filter(Boolean).sort().join(' · '); }
+    return norm(before) !== norm(after);
   }
   function aijDiffOf(id, act, fixed) {
     var r = aijNowJ(id);
