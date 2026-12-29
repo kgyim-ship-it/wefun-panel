@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261229-1410t';
+  var PANEL_BUILD = '20261229-1450t';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -617,7 +617,8 @@
         sub: '설비가 없으면 「없음」을 선택',
         type: 'multi',
         opts: EQUIP,
-        req: true
+        req: true,
+        missMsg: '요청 설비: 설비가 없는 건이면 「없음」을 선택해 주세요. (목록 맨 위에 있습니다)'
       }, {
         k: '설치일',
         label: '설치 희망일 (자산 · 전체 날짜 선택 가능)',
@@ -2972,6 +2973,8 @@ document.getElementById('__wpSave').onclick = function() {
         }
         return !vals[f.k];
       }).map(function(f) { return f.label || f.k; });
+      /* missMsg: 비어 있을 때 어떻게 채우면 되는지 그 자리에서 알려 준다 (예: 설비가 없으면 「없음」) */
+      var missTips = (spec.fields || []).filter(function(f) { return f.missMsg && miss.indexOf(f.label || f.k) > -1; }).map(function(f) { return f.missMsg; });
       var _mix = (spec.fields || []).filter(function(f) { return f.type === 'multi' && multiNoneMix(vals[f.k]); })[0];
       if (!miss.length && _mix) {
         alert('「' + (_mix.label || _mix.k) + '」에서 「없음」과 다른 항목을 같이 고를 수 없습니다.\n설비가 없으면 「없음」만, 있으면 해당 설비만 선택해 주세요.');
@@ -2980,7 +2983,7 @@ document.getElementById('__wpSave').onclick = function() {
         return;
       }
       if (miss.length) {
-        alert('빈 값을 확인하세요.\n\n다음 항목을 입력해주세요\n · ' + miss.join('\n · '));
+        alert('빈 값을 확인하세요.\n\n다음 항목을 입력해주세요\n · ' + miss.join('\n · ') + (missTips.length ? '\n\n※ ' + missTips.join('\n※ ') : ''));
         var _fe = document.getElementById('__wpf_' + (spec.fields || []).filter(function(f) { return (f.label || f.k) === miss[0]; })[0].k);
         if (_fe && _fe.focus) { try { _fe.focus(); } catch (_ff) {} }
         return;
