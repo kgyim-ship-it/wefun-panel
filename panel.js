@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261228-1535';
+  var PANEL_BUILD = '20261229-1100t';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -1651,14 +1651,19 @@
   } /* 신규 등 스케줄이 아직 없는 거래처용: 서비스 목록에서 거래처명+활동으로 serviceId 찾기 (승인 시 이 serviceId로 주기 생성→스케줄 생성) */
   function resolveServicesByName(name) {
     if (!name) return Promise.resolve([]);
-    return fetch('/office/sales/service?searchYN=Y&size=50&page=1&searchKeyword=' + encodeURIComponent(name)).then(function(r) {
-      return r.text();
-    }).then(function(html) {
-      var doc = new DOMParser().parseFromString(html, 'text/html');
+    var base = '/office/sales/service?searchYN=Y&size=50&page=1&searchKeyword=' + encodeURIComponent(name);
+    var want = nn(name);
+    function load(url) {
+      return fetch(url).then(function(r) {
+        return r.text();
+      }).then(function(html) {
+        return new DOMParser().parseFromString(html, 'text/html');
+      });
+    }
+    function pick(doc) {
       var trs = [].slice.call(doc.querySelectorAll('tr')).filter(function(tr) {
         return /service\/update\/\d+/.test(tr.innerHTML);
       });
-      var want = nn(name);
       var ids = [];
       trs.forEach(function(tr) {
         var m = tr.innerHTML.match(/service\/update\/(\d+)/);
@@ -1669,6 +1674,17 @@
         if (want && bn.indexOf(want) === 0 && /활동/.test(st)) ids.push(m[1]);
       });
       return ids;
+    }
+    return load(base).then(function(doc) {
+      var ids = pick(doc);
+      if (ids.length) return ids;
+      /* 위펀오피스 서비스 목록은 기본 조건이 「파생 서비스: 해당없음」이라 렌탈24 · 사내카페24 같은 파생 서비스 거래처는 기본 검색에 안 나온다.
+         → 못 찾았을 때만, 그 화면의 파생 서비스 선택지를 전부 넣어 한 번 더 찾는다 (26.12.29 · 조회만) */
+      var opts = [].slice.call(doc.querySelectorAll('[name=derivedServiceIds] option')).map(function(o) {
+        return o.getAttribute('value');
+      }).filter(function(v) { return v != null && v !== ''; });
+      if (opts.length < 2) return ids;
+      return load(base + opts.map(function(v) { return '&derivedServiceIds=' + encodeURIComponent(v); }).join('')).then(pick);
     }).catch(function() {
       return [];
     });
