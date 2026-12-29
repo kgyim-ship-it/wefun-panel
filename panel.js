@@ -13,7 +13,7 @@
      부트 스크립트는 캐시로 패널이 이미 떠 있으면 새 코드를 '저장만' 하고 실행하지 않는다.
      그래서 수정사항이 항상 다음에 누를 때 적용됐다(한 박자 늦음).
      여기서 직접 최신본을 확인해, 빌드가 더 새로우면 그 자리에서 교체한다. */
-  var PANEL_BUILD = '20261229-1104';
+  var PANEL_BUILD = '20261229-1410t';
   /* 이 페이지에서 더 새 빌드를 이미 받아둔 적이 있으면, 낡은 캐시본이 다시 떠도 바로 그걸로 넘긴다 */
   try {
     if (window.__wpNewB && window.__wpNewT && window.__wpNewB > PANEL_BUILD) { (0, eval)(window.__wpNewT); return; }
@@ -455,7 +455,8 @@
     for (var i = 1; i <= n; i++) a.push(name + ' * ' + i);
     return a;
   }
-  var EQUIP = ['자체설비(매대)', '자체설비(냉장고)'].concat(eqRange('스탠드매대900', 5), eqRange('스탠드매대500', 5), eqRange('테이블매대(원목)', 10), eqRange('냉장고(대형)', 5), eqRange('냉장고(소형)', 5), eqRange('냉동고(스탠드)', 5), eqRange('냉동고(소형)', 5), eqRange('종이트레이(6구)', 16), ['스마트냉장고', '구형 키오스크', '신형 키오스크', '라면바 1구', '라면바 2구', '시리얼디스펜서', '전자레인지', '온장고', '없음']);
+  /* 「없음」은 맨 위 — 요청 설비가 필수라(26.12.29 물류팀 요청) 설비가 없는 건은 이걸 고른다 */
+  var EQUIP = ['없음', '자체설비(매대)', '자체설비(냉장고)'].concat(eqRange('스탠드매대900', 5), eqRange('스탠드매대500', 5), eqRange('테이블매대(원목)', 10), eqRange('냉장고(대형)', 5), eqRange('냉장고(소형)', 5), eqRange('냉동고(스탠드)', 5), eqRange('냉동고(소형)', 5), eqRange('종이트레이(6구)', 16), ['스마트냉장고', '구형 키오스크', '신형 키오스크', '라면바 1구', '라면바 2구', '시리얼디스펜서', '전자레인지', '온장고']);
   /* 배송취소 사유 기본값 — 실제 배송일정삭제 요청 사유(2026-07~10)를 묶어 만든 초안. 관리자가 [배송취소 통계 › 사유 관리]에서 바꾼다.
      g = 귀책(고객사/위펀/기타). 사유명에 가운뎃점(·)은 쓰지 않는다(요청내용 구분자). */
   var DC_REASONS0 = [
@@ -613,8 +614,10 @@
       }, {
         k: '요청설비',
         label: '요청 설비 (복수 선택)',
+        sub: '설비가 없으면 「없음」을 선택',
         type: 'multi',
-        opts: EQUIP
+        opts: EQUIP,
+        req: true
       }, {
         k: '설치일',
         label: '설치 희망일 (자산 · 전체 날짜 선택 가능)',
@@ -2239,12 +2242,19 @@
     addb.onclick = function() { var v = pick.value; if (!v) { toast('날짜를 선택하세요', '#c0392b'); return; } if (arr.indexOf(v) < 0) arr.push(v); pick.value = ''; render(); };
   }
 
+  function multiVals(v) { return String(v || '').split(',').map(function(x) { return x.trim(); }).filter(Boolean); }
+  function multiNoneMix(v) { var a = multiVals(v); return a.length > 1 && a.indexOf('없음') > -1; }   /* 「없음」 + 다른 항목 */
   function bindMulti(key) {
     var inp = document.getElementById('__wpf_' + key);
     var dd = document.getElementById('__wpf_' + key + '_dd');
     if (!inp || !dd) return;
     inp.onclick = function(e) {
       e.stopPropagation();
+      /* 수정 창은 저장된 값이 입력칸에만 들어 있다 — 열 때 체크박스를 그 값에 맞춘다 (안 맞추면 하나 누르는 순간 기존 선택이 사라진다) */
+      if (dd.style.display === 'none') {
+        var cur = multiVals(inp.value);
+        [].forEach.call(dd.querySelectorAll('input[type=checkbox]'), function(c) { c.checked = cur.indexOf(c.value) > -1; });
+      }
       dd.style.display = dd.style.display === 'none' ? 'block' : 'none';
     };
     dd.addEventListener('click', function(e) {
@@ -2252,6 +2262,12 @@
     });
     [].forEach.call(dd.querySelectorAll('input[type=checkbox]'), function(cb) {
       cb.onchange = function() {
+        /* 「없음」과 다른 항목은 같이 못 고른다 — 나중에 고른 쪽만 남긴다 */
+        if (cb.checked) {
+          [].forEach.call(dd.querySelectorAll('input[type=checkbox]'), function(c) {
+            if (c !== cb && ((cb.value === '없음') || c.value === '없음')) c.checked = false;
+          });
+        }
         var sel = [];
         [].forEach.call(dd.querySelectorAll('input[type=checkbox]'), function(c) {
           if (c.checked) sel.push(c.value);
@@ -2271,7 +2287,7 @@
     if (f.type === 'days') return '<div class="wp-fld"><span>' + flab(f) + '</span><div style="flex:1;position:relative"><input id="' + id + '" class="wp-inp" readonly placeholder="요일 선택(복수 가능)" style="width:100%;cursor:pointer"><div id="' + id + '_dd" style="display:none;position:absolute;z-index:9;left:0;right:0;background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:8px;margin-top:3px;box-shadow:0 10px 30px rgba(0,0,0,.18)">' + DAYS.map(function(d) {
       return '<button type="button" class="wp-day" data-d="' + d + '">' + d.slice(0, 1) + '</button>';
     }).join('') + '</div></div></div>';
-    if (f.type === 'multi') return '<div class="wp-fld"><span>' + flab(f) + '</span><div style="flex:1;position:relative"><input id="' + id + '" class="wp-inp" readonly placeholder="설비 선택(복수 가능)" style="width:100%;cursor:pointer"><div id="' + id + '_dd" style="display:none;position:absolute;z-index:9;left:0;right:0;background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:6px;margin-top:3px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto">' + f.opts.map(function(o) {
+    if (f.type === 'multi') return '<div class="wp-fld"><span>' + flab(f) + '</span><div style="flex:1;position:relative"><input id="' + id + '" class="wp-inp" readonly placeholder="설비 선택(복수 가능) · 없으면 「없음」" style="width:100%;cursor:pointer"><div id="' + id + '_dd" style="display:none;position:absolute;z-index:9;left:0;right:0;background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:6px;margin-top:3px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto">' + f.opts.map(function(o) {
       return '<label style="display:block;padding:5px 8px;font-size:13px;cursor:pointer;border-radius:6px"><input type="checkbox" value="' + esc(o) + '" style="margin-right:8px;vertical-align:middle">' + esc(o) + '</label>';
     }).join('') + '</div></div></div>';
     if (f.type === 'textarea') return '<div style="margin:10px 0"><div style="color:#475569;font-size:13px;margin-bottom:4px">' + flab(f) + '</div><textarea id="' + id + '" class="wp-inp" style="width:100%;height:130px;font-family:inherit"></textarea></div>';
@@ -2956,6 +2972,13 @@ document.getElementById('__wpSave').onclick = function() {
         }
         return !vals[f.k];
       }).map(function(f) { return f.label || f.k; });
+      var _mix = (spec.fields || []).filter(function(f) { return f.type === 'multi' && multiNoneMix(vals[f.k]); })[0];
+      if (!miss.length && _mix) {
+        alert('「' + (_mix.label || _mix.k) + '」에서 「없음」과 다른 항목을 같이 고를 수 없습니다.\n설비가 없으면 「없음」만, 있으면 해당 설비만 선택해 주세요.');
+        var _me = document.getElementById('__wpf_' + _mix.k);
+        if (_me && _me.focus) { try { _me.focus(); } catch (_mf) {} }
+        return;
+      }
       if (miss.length) {
         alert('빈 값을 확인하세요.\n\n다음 항목을 입력해주세요\n · ' + miss.join('\n · '));
         var _fe = document.getElementById('__wpf_' + (spec.fields || []).filter(function(f) { return (f.label || f.k) === miss[0]; })[0].k);
